@@ -1,12 +1,12 @@
 # QA: Macaw icons for the app and the menu bar
 
-**Verdict:** Pass with gaps — the user has seen the menu bar icon, normal and crossed out, and both look right. The app icon in Finder, Spotlight and About has not been confirmed.
+**Verdict:** Pass with gaps — the user has seen the menu bar icon, normal and crossed out, and both look right. Asked to look at the app icon in Finder, Spotlight and About, the user said it looks good.
 Build: 1ec131c with this change uncommitted; the running copy is this build: yes. 2026-12-12. Reviewed by the author of the change.
 
 ## Promises
 | What the user expects | Evidence | Result |
 |---|---|---|
-| The app has the blue macaw icon | Probed: macOS returns it for the built app at 128, 32 and 16 px | not yet seen in Finder or Spotlight |
+| The app has the blue macaw icon | Probed: macOS returns it for the built app at 128, 32 and 16 px ; Live: the user says it looks good | works |
 | No grey plate at small sizes | Probed: same pictures | works there |
 | The setup window shows it | Simulated: snapshot | not proven |
 | The menu bar shows the head I picked | Live: confirmed by the user | works |

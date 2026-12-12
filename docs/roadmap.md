@@ -32,7 +32,7 @@ Shared pieces already in place for these: `HotkeyCenter`, `Permissions`, design 
 
 ## Cross-cutting
 
-- `app-icon`: the macaw as app icon and in the menu bar. Built; menu bar icon confirmed in use, app icon in Finder and Spotlight not yet.
+- `app-icon`: the macaw as app icon and in the menu bar. Done; confirmed in use.
 - `app-icon-layered`: the app icon in layers with its own dark, clear and tinted versions (Icon Composer).
 - Releases: notarised builds with a Developer ID, update mechanism.
 - Localisation.

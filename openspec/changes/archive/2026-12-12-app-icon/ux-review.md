@@ -25,6 +25,6 @@ Build: 1ec131c with this change uncommitted. Looked at: `menubar-off-on-*`, `app
 | 2 | — | Menu bar | The beak stands apart from the head at real size, light and dark. | — |
 | 3 | Minor | Menu bar, off | Most of the eye is under the slash (4 of the plan review). Head and beak remain, and "off" is unmistakable. | Accepted |
 
-Verified live by the user: the icon in the real menu bar, normal and crossed out.
+Verified live by the user: the icon in the real menu bar, normal and crossed out, and the app icon.
 
-Not verified: the other menu bar appearance (light or dark), the icon with its menu open; Finder, Spotlight and About; Increase Contrast; a standard (1×) display.
+Not verified: the other menu bar appearance (light or dark), the icon with its menu open; Increase Contrast; a standard (1×) display.

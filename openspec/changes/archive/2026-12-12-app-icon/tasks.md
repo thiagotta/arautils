@@ -19,5 +19,5 @@
 ## 4. Review
 - [x] 4.1 `scripts/test.sh` passes
 - [x] 4.2 Screen review of the menu bar, setup window and app icon snapshots in `ux-review.md`
-- [ ] 4.3 Live check in the running app: menu bar icon on and off, in a light and a dark menu bar, with its menu open, and next to the system's icons; app icon in Finder, Spotlight, the setup window and About. The crossed-out icon needs the switcher off: ask the user to switch Accessibility off and on again, or say that it was not seen. Seen by the user: the menu bar icon on and off. Still open: the rest
+- [x] 4.3 Live check in the running app: menu bar icon on and off, in a light and a dark menu bar, with its menu open, and next to the system's icons; app icon in Finder, Spotlight, the setup window and About. The crossed-out icon needs the switcher off: ask the user to switch Accessibility off and on again, or say that it was not seen. Seen by the user: the menu bar icon on and off, and the app icon. Not reported: the other menu bar appearance and the open menu
 - [x] 4.4 `qa-review`, recorded in `qa.md`
