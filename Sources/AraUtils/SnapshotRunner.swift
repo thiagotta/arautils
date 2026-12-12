@@ -135,6 +135,10 @@ private final class BackdropView: NSView {
 enum Diagnostics {
     static func run() -> Int32 {
         print("arautils diagnostics")
+        if !LaunchIdentity.isOwn {
+            print("  ! Started from another app's shell: the permissions below are that app's, not arautils'.")
+            print("    Use scripts/diagnose.sh instead.")
+        }
         print("  Accessibility granted: \(AXIsProcessTrusted())")
         print("  Screen Recording granted: \(CGPreflightScreenCaptureAccess())")
         var allAvailable = true

@@ -14,11 +14,14 @@ public enum PrivateSymbols {
     public typealias SetFrontProcess = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
     /// `SLPSPostEventRecordTo`: deliver a raw event record to a process.
     public typealias PostEventRecord = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
+    /// `responsibility_get_pid_responsible_for_pid`: the process whose permissions apply to a pid.
+    public typealias ResponsiblePID = @convention(c) (pid_t) -> pid_t
 
     public static let axGetWindow: AXGetWindow? = lookup("_AXUIElementGetWindow")
     public static let getProcessForPID: GetProcessForPID? = lookup("GetProcessForPID")
     public static let setFrontProcess: SetFrontProcess? = lookup("_SLPSSetFrontProcessWithOptions")
     public static let postEventRecord: PostEventRecord? = lookup("SLPSPostEventRecordTo")
+    public static let responsiblePID: ResponsiblePID? = lookup("responsibility_get_pid_responsible_for_pid")
 
     /// `_SLPSSetFrontProcessWithOptions` mode: the request comes from the user.
     public static let frontProcessUserGenerated: UInt32 = 0x200
@@ -30,6 +33,7 @@ public enum PrivateSymbols {
             ("GetProcessForPID", getProcessForPID != nil),
             ("_SLPSSetFrontProcessWithOptions", setFrontProcess != nil),
             ("SLPSPostEventRecordTo", postEventRecord != nil),
+            ("responsibility_get_pid_responsible_for_pid", responsiblePID != nil),
         ]
     }
 
