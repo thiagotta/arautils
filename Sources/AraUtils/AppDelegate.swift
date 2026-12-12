@@ -27,7 +27,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] granted in self?.accessibilityChanged(granted) }
             .store(in: &subscriptions)
 
-        if !switcher.isRunning { showOnboarding() }
+        if !switcher.isRunning || CommandLine.arguments.contains(LaunchIdentity.showSetupFlag) { showOnboarding() }
+    }
+
+    /// "Quit & Reopen" in System Settings quits the app but does not reliably open it again.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if quitRequestIsFromSystemSettings() {
+            Log.app.info("System Settings asked to quit; opening again")
+            LaunchIdentity.reopenAfterExit()
+        }
+        return .terminateNow
+    }
+
+    private func quitRequestIsFromSystemSettings() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == AEEventID(kAEQuitApplication),
+              let sender = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, sender > 0
+        else { return false }
+        // The sender is an extension of System Settings. Its path identifies it even if macOS does
+        // not list the extension as a running application.
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let length = Int(proc_pidpath(sender, &buffer, UInt32(buffer.count)))
+        let path = String(decoding: buffer.prefix(max(0, length)), as: UTF8.self)
+        Log.app.info("Quit requested by \(path, privacy: .public)")
+        return path.hasPrefix("/System/Applications/System Settings.app/")
+            || path.hasPrefix("/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex/")
     }
 
     func applicationWillTerminate(_ notification: Notification) {

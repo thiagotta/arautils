@@ -7,7 +7,8 @@ Walk these as a user. *Caught* notes record real failures; keep them, they are w
 2. Click Allow… for Accessibility. → One system prompt, naming **AraUtils**, with nothing covering it. *Caught: the prompt named Claude, because the app had been started from its shell. Caught: System Settings opened on top of the prompt.*
 3. Switch it on. → Check mark and "AraUtils is ready" within two seconds, no restart. *Caught: System Settings showed it on, but the entry belonged to an earlier signature and did not apply.*
 4. Same for Screen Recording. → Check mark within two seconds, then Restart works and pictures appear. *Caught: no check mark ever appeared.*
-5. Read the window as a newcomer. → Every button, colour and word has an obvious reason. *Caught: one button blue, one grey; "Optional" contradicted the need for window pictures.*
+5. Choose "Quit & Reopen" in System Settings instead of Restart. → AraUtils comes back by itself with the setup window. *Caught: it quit and stayed closed.*
+6. Read the window as a newcomer. → Every button, colour and word has an obvious reason. *Caught: one button blue, one grey; "Optional" contradicted the need for window pictures.*
 
 ## 2. Basic switch
 1. Two windows of different apps. Tap ⌥⇥ quickly. → The other window has focus, nothing flashed. Type a letter: it lands there.

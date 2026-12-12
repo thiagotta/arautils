@@ -7,6 +7,9 @@ public enum LaunchIdentity {
     /// Marks a process started by `relaunch()`, so that it can never relaunch itself again.
     public static let relaunchedFlag = "--relaunched"
 
+    /// Asks a newly started copy to show the setup window even when nothing is missing.
+    public static let showSetupFlag = "--show-setup"
+
     /// True when this process answers for itself, or when macOS does not say.
     public static var isOwn: Bool {
         guard let responsiblePID = PrivateSymbols.responsiblePID else { return true }
@@ -20,8 +23,8 @@ public enum LaunchIdentity {
         let shell = Process()
         shell.executableURL = URL(fileURLWithPath: "/bin/sh")
         shell.arguments = [
-            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"",
-            "sh", String(getpid()), Bundle.main.bundlePath,
+            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\" --args \"$3\"",
+            "sh", String(getpid()), Bundle.main.bundlePath, showSetupFlag,
         ]
         try? shell.run()
     }
