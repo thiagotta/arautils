@@ -131,19 +131,19 @@ When thumbnails are enabled, a tile's width SHALL follow its window's aspect rat
 - **THEN** the tile keeps its frame, and its icon and title stay where they are
 
 ### Requirement: Tiles say which desktop a window is on
-A tile for a window on another ordinary desktop SHALL show that desktop's name, shortened to its number when the tile is too narrow. Windows on a Space that is showing, and full-screen windows, SHALL NOT show it.
+A tile for a window on another ordinary desktop SHALL show a badge in the shape of a screen with that desktop's number, in the blue of the app icon. Windows on a Space that is showing, and full-screen windows, SHALL NOT have it.
 
 #### Scenario: Another desktop
 - **WHEN** the switcher opens on Desktop 1 and lists a window on Desktop 2
-- **THEN** its tile shows "Desktop 2", and VoiceOver includes "Desktop 2"
+- **THEN** its tile shows the badge with a 2, and its tooltip and VoiceOver say "Desktop 2"
+
+#### Scenario: Narrow tile
+- **WHEN** the badge does not fit beside the state badge or the window controls
+- **THEN** it is left out rather than cut off or overlapping
 
 #### Scenario: One desktop
 - **WHEN** the Mac has a single desktop and no full-screen windows
-- **THEN** no tile shows a desktop label
-
-#### Scenario: Narrow tile
-- **WHEN** the label does not fit beside the state badge
-- **THEN** the tile shows only the number
+- **THEN** no tile shows a desktop badge
 
 ### Requirement: Controls on the tile under the pointer
 Moving the pointer onto a tile SHALL show close, minimise and full-screen buttons on that tile only. Clicking a button SHALL perform its action without switching. A middle click on a tile SHALL close its window. A click SHALL count only if the button went down and up on the same target. The buttons SHALL disappear when the pointer leaves the tile or the keyboard moves the selection.

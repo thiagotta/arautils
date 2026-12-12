@@ -18,7 +18,7 @@ public enum Tokens {
 
     public enum Typeface {
         public static var tileTitle: NSFont { .systemFont(ofSize: 12, weight: .medium) }
-        public static var desktopLabel: NSFont { .systemFont(ofSize: 10, weight: .semibold) }
+        public static var desktopNumber: NSFont { .monospacedDigitSystemFont(ofSize: 11, weight: .bold) }
         public static var empty: NSFont { .systemFont(ofSize: 13, weight: .regular) }
     }
 
@@ -38,6 +38,9 @@ public enum Tokens {
         /// window rather than the system appearance.
         public static var badgeFill: NSColor { NSColor(white: 0, alpha: 0.65) }
         public static var badgeOutline: NSColor { NSColor(white: 1, alpha: 0.5) }
+        /// The blue of the app icon.
+        public static var brand: NSColor { NSColor(srgbRed: 0x27 / 255, green: 0x48 / 255, blue: 0xC4 / 255, alpha: 1) }
+        public static var desktopFill: NSColor { brand }
         /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.
         public static var thumbnailOutline: NSColor { .separatorColor }
     }

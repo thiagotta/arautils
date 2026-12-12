@@ -25,6 +25,18 @@ import Testing
         #expect(tile.cornerIcon.frame == icon && tile.label.frame == label && !tile.cornerIcon.isHidden)
     }
 
+    @Test func theDesktopBadgeShowsOnlyForAnotherDesktop() {
+        let badge = DesktopBadgeView()
+        #expect(badge.isHidden && badge.width == 0)
+        badge.desktop = 2
+        #expect(!badge.isHidden && badge.width == 23 && badge.toolTip == "Desktop 2")
+        badge.desktop = 12
+        let narrowest: CGFloat = 72 * 1.2
+        #expect(badge.width > 23 && badge.width <= narrowest - 12 - BadgeView.side - 4, "fits beside a state badge")
+        badge.desktop = nil
+        #expect(badge.isHidden)
+    }
+
     @Test func withoutPicturesTheTitleHasTheWholeRow() {
         let tile = tile(showsPictures: false)
         #expect(tile.cornerIcon.isHidden && tile.label.frame.minX == 8)

@@ -14,7 +14,7 @@ final class TileView: NSView {
     private let placeholder = NSImageView()
     private let thumbnailView = ThumbnailView()
     private let badge = BadgeView()
-    private let desktopLabel = DesktopLabelView()
+    let desktopBadge = DesktopBadgeView()
     private let controls = WindowControlsView()
     let cornerIcon = NSImageView()
     let label = NSTextField(labelWithString: "")
@@ -91,7 +91,7 @@ final class TileView: NSView {
         thumbnailView.isHidden = true
         slot.addSubview(thumbnailView)
         slot.addSubview(badge)
-        slot.addSubview(desktopLabel)
+        slot.addSubview(desktopBadge)
         controls.isHidden = true
         slot.addSubview(controls)
 
@@ -132,7 +132,7 @@ final class TileView: NSView {
         slotIcon.image = icon
         cornerIcon.image = icon
         label.stringValue = window.displayTitle
-        desktopLabel.desktop = window.otherDesktop
+        desktopBadge.desktop = window.otherDesktop
         toolTip = window.displayTitle == window.appName ? window.appName : "\(window.appName) — \(window.displayTitle)"
         showState(of: window, position: position, total: total)
     }
@@ -170,9 +170,11 @@ final class TileView: NSView {
         )
         let leading = showsControls ? WindowControlsView.width : badge.isHidden ? 0 : BadgeView.side
         let room = slot.bounds.width - 12 - (leading > 0 ? leading + Tokens.Space.xs : 0)
-        let width = desktopLabel.fit(in: room)
-        desktopLabel.alphaValue = width <= room ? 1 : 0
-        desktopLabel.frame = NSRect(x: slot.bounds.width - 6 - width, y: badge.frame.minY, width: width, height: BadgeView.side)
+        let width = desktopBadge.width
+        desktopBadge.alphaValue = width <= room ? 1 : 0
+        desktopBadge.frame = NSRect(
+            x: slot.bounds.width - 6 - width, y: badge.frame.maxY - DesktopBadgeView.height, width: width, height: DesktopBadgeView.height
+        )
 
         let rowY = slot.frame.maxY + Tokens.Space.sm
         let rowHeight: CGFloat = 20
@@ -317,61 +319,54 @@ final class BadgeView: NSView {
     }
 }
 
-/// A capsule naming the desktop a window is on, shortened to its number when space is tight.
+/// A small screen with the number of the desktop a window is on.
 @MainActor
-final class DesktopLabelView: NSView {
-    private let text = NSTextField(labelWithString: "")
+final class DesktopBadgeView: NSView {
+    static let height: CGFloat = 20
+    private static let screenHeight: CGFloat = 15
 
     /// The desktop's number, or nil to show nothing.
     var desktop: Int? {
         didSet {
             isHidden = desktop == nil
-            toolTip = desktop.map(Self.name)
+            toolTip = desktop.map { "Desktop \($0)" }
+            if desktop != oldValue { needsDisplay = true }
         }
     }
 
-    private static func name(_ desktop: Int) -> String { "Desktop \(desktop)" }
-
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = BadgeView.side / 2
-        text.font = Tokens.Typeface.desktopLabel
-        text.textColor = .white
-        text.alignment = .center
-        // The tile speaks for all its parts.
-        text.setAccessibilityElement(false)
-        addSubview(text)
         isHidden = true
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Chooses the longest text that fits and returns the width it needs.
-    func fit(in room: CGFloat) -> CGFloat {
-        guard let desktop else { return 0 }
-        var width: CGFloat = 0
-        for candidate in [Self.name(desktop), "\(desktop)"] {
-            text.stringValue = candidate
-            width = max(BadgeView.side, ceil(text.intrinsicContentSize.width) + 2 * 6)
-            if width <= room { break }
-        }
-        return width
+    private var number: NSAttributedString {
+        NSAttributedString(string: desktop.map(String.init) ?? "", attributes: [
+            .font: Tokens.Typeface.desktopNumber, .foregroundColor: NSColor.white,
+        ])
     }
 
-    override func layout() {
-        super.layout()
-        let height = ceil(text.intrinsicContentSize.height)
-        text.frame = NSRect(x: 0, y: ((bounds.height - height) / 2).rounded(), width: bounds.width, height: height)
-    }
+    /// Wide enough to look like a screen, and for the number.
+    var width: CGFloat { desktop == nil ? 0 : max(23, ceil(number.size().width) + 10) }
 
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        layer?.backgroundColor = Tokens.Color.badgeFill.cgColor
-        layer?.borderColor = Tokens.Color.badgeOutline.cgColor
-        layer?.borderWidth = 1 / max(1, window?.backingScaleFactor ?? 2)
+    override func draw(_ dirtyRect: NSRect) {
+        guard desktop != nil else { return }
+        // Room for the outline.
+        let area = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let screen = NSRect(x: area.minX, y: area.maxY - Self.screenHeight, width: area.width, height: Self.screenHeight)
+        let shape = NSBezierPath(roundedRect: screen, xRadius: 3.5, yRadius: 3.5)
+        shape.appendRect(NSRect(x: area.midX - 2, y: area.minY + 1, width: 4, height: screen.minY - area.minY))
+        shape.append(NSBezierPath(roundedRect: NSRect(x: area.midX - 5, y: area.minY, width: 10, height: 2), xRadius: 1, yRadius: 1))
+        // The outline goes first, so that the fill hides it where the parts meet.
+        Tokens.Color.badgeOutline.setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+        Tokens.Color.desktopFill.setFill()
+        shape.fill()
+        let size = number.size()
+        number.draw(at: NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2))
     }
 }
 

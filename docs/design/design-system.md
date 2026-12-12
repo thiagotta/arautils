@@ -21,14 +21,14 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | `radius.panel` | 28 | HUD panel |
 | `radius.tile` | 12 | tile (= panel radius − panel padding) |
 | `radius.thumb` | 6 | thumbnail slot inside a tile (≈ tile radius − tile padding, floor 6) |
-| `radius.badge` | capsule | state badges, desktop label |
+| `radius.badge` | capsule | state badges |
 
 ### Type (SF Pro, system)
 
 | Token | Size / weight | Use |
 |---|---|---|
 | `type.tileTitle` | 12 medium | tile label |
-| `type.desktopLabel` | 10 semibold, white | desktop label on tiles |
+| `type.desktopNumber` | 11 bold, monospaced digits, white | number in the desktop badge |
 | `type.empty` | 13 regular, secondary colour | empty-state line |
 | `type.body` | 13 regular | windows, onboarding text |
 | `type.headline` | 13 semibold | onboarding row titles |
@@ -44,6 +44,8 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Selection ring | `controlAccentColor`, 2 pt (3 pt under Increase Contrast) |
 | Resting selection (release will not switch) | ring `secondaryLabelColor`, fill `labelColor` at 10% |
 | Window controls | `systemRed`, `systemYellow`, `systemGreen`, with black symbols at 70% |
+| Brand | `#2748C4`, the blue of the app icon; same in light and dark |
+| Desktop badge fill | brand |
 | Hover fill | `labelColor` at 8% |
 | Thumbnail placeholder fill | `labelColor` at 6% |
 | Hairline | `separatorColor`, 1 physical pixel |
@@ -84,9 +86,9 @@ The slot heights are tried from the largest down until everything fits. The user
 
 State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule in the badge fill. The fill does not follow the system appearance, because the thumbnail beneath it doesn't either.
 
-The desktop label sits in the slot's top-trailing corner, level with the state badge: an 18 pt capsule in the badge fill with 6 pt side padding and `type.desktopLabel`, reading "Desktop 2". It appears only for windows on another ordinary desktop, and shortens to the number when the full name does not fit beside the state badge.
+The desktop badge sits in the slot's top-trailing corner, its top level with the state badge: a small screen on a stand, 20 pt high and at least 23 pt wide, in the desktop badge fill with the badge outline, and the desktop's number in it. It appears only for windows on another ordinary desktop. Pointing at it and VoiceOver say "Desktop 2".
 
-Window controls replace the state badge on the tile the pointer was moved onto: close, minimise, full screen, as 18 pt circles `space.xs` apart, in the order and colours of a window's own buttons. The desktop label makes way if it does not fit beside them.
+Window controls replace the state badge on the tile the pointer was moved onto: close, minimise, full screen, as 18 pt circles `space.xs` apart, in the order and colours of a window's own buttons. The desktop badge makes way if it does not fit beside them.
 
 The selection ring says what releasing the hold modifier does: accent colour when it switches to the window, grey when it does not, which is the case after an action on that window.
 
