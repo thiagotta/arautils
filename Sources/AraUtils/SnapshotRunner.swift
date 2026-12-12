@@ -60,10 +60,14 @@ enum SnapshotRunner {
             let states = [
                 ("needed", false, Permissions.ScreenRecording.missing), ("switching-only", true, .missing),
                 ("restart", true, .allowedAfterRestart), ("all-granted", true, .allowed),
+                ("no-shortcut", true, .allowed), ("other-switcher", false, .missing),
             ]
             for (name, accessibility, recording) in states {
                 let url = directory.appendingPathComponent("onboarding-\(name)-\(suffix).png")
-                if renderOnboarding(accessibility: accessibility, recording: recording, appearance: appearance, to: url) {
+                if renderOnboarding(
+                    accessibility: accessibility, running: accessibility && name != "no-shortcut",
+                    otherSwitcher: name == "other-switcher" || name == "no-shortcut" ? "AltTab" : nil,
+                    recording: recording, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
@@ -77,7 +81,7 @@ enum SnapshotRunner {
                 written += 1
             }
         }
-        return written == cases.count * 2 + 10 ? 0 : 1
+        return written == cases.count * 2 + 14 ? 0 : 1
     }
 
     /// The off icon, then the on icon, at menu bar size.
@@ -104,10 +108,11 @@ enum SnapshotRunner {
         return (try? png.write(to: url)) != nil
     }
 
-    private static func renderOnboarding(accessibility: Bool, recording: Permissions.ScreenRecording, appearance: NSAppearance, to url: URL) -> Bool {
+    private static func renderOnboarding(accessibility: Bool, running: Bool, otherSwitcher: String?, recording: Permissions.ScreenRecording, appearance: NSAppearance, to url: URL) -> Bool {
         let hosted = NSHostingView(rootView: OnboardingContent(
-            accessibilityGranted: accessibility, screenRecording: recording,
-            requestAccessibility: {}, requestScreenRecording: {}, restart: {}
+            accessibilityGranted: accessibility, isSwitcherRunning: running, otherSwitcher: otherSwitcher,
+            screenRecording: recording,
+            requestAccessibility: {}, requestScreenRecording: {}, restart: {}, retry: {}, quitOtherSwitcher: {}
         ))
         let frame = NSRect(origin: .zero, size: hosted.fittingSize)
         let host = WindowBackgroundView(frame: frame)

@@ -26,10 +26,12 @@ enum MenuBarIcon {
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let permissions: Permissions
+    private let status: SetupStatus
     private let showPermissions: () -> Void
 
-    init(permissions: Permissions, showPermissions: @escaping () -> Void) {
+    init(permissions: Permissions, status: SetupStatus, showPermissions: @escaping () -> Void) {
         self.permissions = permissions
+        self.status = status
         self.showPermissions = showPermissions
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -50,10 +52,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         permissions.refresh()
         menu.removeAllItems()
 
-        if !permissions.accessibilityGranted {
-            let status = NSMenuItem(title: "Switcher is off until Accessibility is allowed", action: nil, keyEquivalent: "")
-            status.isEnabled = false
-            menu.addItem(status)
+        if !status.isSwitcherRunning {
+            let reason = permissions.accessibilityGranted
+                ? "Switcher is off: ⌥⇥ is not available" : "Switcher is off until Accessibility is allowed"
+            let line = NSMenuItem(title: reason, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
             menu.addItem(.separator())
         }
 

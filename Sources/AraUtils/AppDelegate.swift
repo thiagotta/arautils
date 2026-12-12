@@ -7,6 +7,7 @@ import Combine
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissions = Permissions()
     private let switcher = SwitcherFeature()
+    private let status = SetupStatus()
     private var menuBar: MenuBarController?
     private var onboarding: OnboardingWindowController?
     private var subscriptions: Set<AnyCancellable> = []
@@ -18,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        menuBar = MenuBarController(permissions: permissions) { [weak self] in self?.showOnboarding() }
+        menuBar = MenuBarController(permissions: permissions, status: status) { [weak self] in self?.showOnboarding() }
         permissions.startMonitoring()
         // Emits the current value immediately, then every change.
         permissions.$accessibilityGranted
@@ -26,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] granted in self?.accessibilityChanged(granted) }
             .store(in: &subscriptions)
 
-        if !permissions.accessibilityGranted { showOnboarding() }
+        if !switcher.isRunning { showOnboarding() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -51,11 +52,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             switcher.stop()
         }
+        status.isSwitcherRunning = switcher.isRunning
         menuBar?.update(switcherRunning: switcher.isRunning)
     }
 
     private func showOnboarding() {
-        if onboarding == nil { onboarding = OnboardingWindowController(permissions: permissions) }
+        if onboarding == nil {
+            onboarding = OnboardingWindowController(permissions: permissions, status: status) { [weak self] in
+                guard let self else { return }
+                self.accessibilityChanged(self.permissions.accessibilityGranted)
+            }
+        }
         onboarding?.show()
     }
 

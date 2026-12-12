@@ -9,9 +9,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let permissions: Permissions
 
-    init(permissions: Permissions) {
+    init(permissions: Permissions, status: SetupStatus, retry: @escaping () -> Void) {
         self.permissions = permissions
-        let host = NSHostingController(rootView: OnboardingView(permissions: permissions))
+        let host = NSHostingController(rootView: OnboardingView(permissions: permissions, status: status, retry: retry))
         host.sizingOptions = [.preferredContentSize]
         window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable]
@@ -38,17 +38,23 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
 private struct OnboardingView: View {
     @ObservedObject var permissions: Permissions
+    @ObservedObject var status: SetupStatus
+    let retry: () -> Void
 
     var body: some View {
         OnboardingContent(
             accessibilityGranted: permissions.accessibilityGranted,
+            isSwitcherRunning: status.isSwitcherRunning,
+            otherSwitcher: status.otherSwitcher,
             screenRecording: permissions.screenRecording,
             requestAccessibility: permissions.requestAccessibility,
             requestScreenRecording: permissions.requestScreenRecording,
             restart: {
                 LaunchIdentity.reopenAfterExit()
                 NSApp.terminate(nil)
-            }
+            },
+            retry: retry,
+            quitOtherSwitcher: status.quitOtherSwitcher
         )
     }
 }
@@ -56,10 +62,25 @@ private struct OnboardingView: View {
 /// The onboarding layout as a function of permission state, so it can be rendered in snapshots.
 struct OnboardingContent: View {
     let accessibilityGranted: Bool
+    let isSwitcherRunning: Bool
+    /// The name of another running switcher that may use the same shortcut.
+    let otherSwitcher: String?
     let screenRecording: Permissions.ScreenRecording
     let requestAccessibility: () -> Void
     let requestScreenRecording: () -> Void
     let restart: () -> Void
+    let retry: () -> Void
+    let quitOtherSwitcher: () -> Void
+
+    private var explanation: String {
+        if !accessibilityGranted {
+            "AraUtils needs your permission to see and switch between windows. It turns on as soon as you allow Accessibility."
+        } else if !isSwitcherRunning {
+            "macOS did not give AraUtils the shortcut ⌥⇥. Another app may be using it: quit that app, then try again."
+        } else {
+            "Hold ⌥ and press ⇥ to switch windows."
+        }
+    }
 
     private var screenRecordingButton: String? {
         switch screenRecording {
@@ -76,13 +97,16 @@ struct OnboardingContent: View {
                     .resizable()
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                    Text(accessibilityGranted ? "AraUtils is ready" : "Window switching is off")
+                    Text(isSwitcherRunning ? "AraUtils is ready" : "Window switching is off")
                         .font(.system(size: 22, weight: .bold))
-                    Text(accessibilityGranted
-                        ? "Hold ⌥ and press ⇥ to switch windows."
-                        : "AraUtils needs your permission to see and switch between windows. It turns on as soon as you allow Accessibility.")
+                    Text(explanation)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if accessibilityGranted && !isSwitcherRunning {
+                        Button("Try Again", action: retry)
+                            .buttonStyle(.borderedProminent)
+                            .padding(.top, Tokens.Space.xs)
+                    }
                 }
             }
 
@@ -103,6 +127,9 @@ struct OnboardingContent: View {
                     buttonTitle: screenRecordingButton,
                     action: screenRecording == .allowedAfterRestart ? restart : requestScreenRecording
                 )
+                if let otherSwitcher {
+                    OtherSwitcherRow(name: otherSwitcher, quit: quitOtherSwitcher)
+                }
             }
         }
         .padding(Tokens.Space.xl)
@@ -136,6 +163,31 @@ private struct PermissionRow: View {
             } else {
                 Text("Allowed").foregroundStyle(.secondary)
             }
+        }
+        .padding(Tokens.Space.md)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Tokens.Radius.tile, style: .continuous))
+    }
+}
+
+/// Advice, not a missing step, hence the plain button.
+private struct OtherSwitcherRow: View {
+    let name: String
+    let quit: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Tokens.Space.md) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.orange)
+                .accessibilityLabel("Warning")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(name) is running").font(.headline)
+                Text("It normally uses ⌥⇥ too, so both switchers could open.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Quit \(name)", action: quit).buttonStyle(.bordered)
         }
         .padding(Tokens.Space.md)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Tokens.Radius.tile, style: .continuous))
