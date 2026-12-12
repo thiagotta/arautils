@@ -21,12 +21,59 @@ public enum SwitcherFixtures {
         "日本語のウィンドウ 🗂️", "Untitled", "Screenshots", "Drafts",
     ]
 
+    /// Ordinary windows plus the awkward ones: tall, square, full-display and ultra-wide.
+    private static let sizes: [CGSize] = [
+        CGSize(width: 920, height: 600), CGSize(width: 1280, height: 800), CGSize(width: 420, height: 760),
+        CGSize(width: 1512, height: 944), CGSize(width: 700, height: 700), CGSize(width: 2560, height: 700),
+        CGSize(width: 840, height: 1000), CGSize(width: 1000, height: 620),
+    ]
+
+    /// Drawn stand-ins for window captures. Every fifth window has none, as when a capture failed
+    /// or has not arrived yet.
+    public static func thumbnails(for windows: [WindowSnapshot]) -> [WindowID: CGImage] {
+        var images: [WindowID: CGImage] = [:]
+        for (index, window) in windows.enumerated() where index % 5 != 4 {
+            images[window.id] = drawWindow(size: window.size, variant: index)
+        }
+        return images
+    }
+
+    private static func drawWindow(size: CGSize, variant: Int) -> CGImage? {
+        let height: CGFloat = 224
+        let width = (height * size.width / size.height).rounded()
+        guard let context = CGContext(
+            data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        // White, dark and tinted windows, because each can blend into a panel in its own way.
+        let dark = variant % 3 == 1
+        let paper = dark ? CGColor(gray: 0.13, alpha: 1) : CGColor(gray: 1, alpha: 1)
+        let ink = dark ? CGColor(gray: 0.8, alpha: 0.5) : CGColor(gray: 0.2, alpha: 0.35)
+        let bar = dark ? CGColor(gray: 0.2, alpha: 1) : CGColor(gray: 0.95, alpha: 1)
+        context.setFillColor(paper)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(bar)
+        context.fill(CGRect(x: 0, y: height - 22, width: width, height: 22))
+        if variant % 2 == 0 { context.fill(CGRect(x: 0, y: 0, width: width * 0.24, height: height)) }
+        for (offset, color) in [(0, (1.0, 0.37, 0.34)), (1, (1.0, 0.74, 0.18)), (2, (0.16, 0.78, 0.25))] {
+            context.setFillColor(CGColor(red: color.0, green: color.1, blue: color.2, alpha: 1))
+            context.fillEllipse(in: CGRect(x: 8 + CGFloat(offset) * 12, y: height - 15, width: 8, height: 8))
+        }
+        context.setFillColor(ink)
+        let left = variant % 2 == 0 ? width * 0.28 : 12
+        for line in 0..<11 {
+            let length = (width - left - 12) * (0.45 + 0.5 * CGFloat((line * 7 + variant * 3) % 10) / 10)
+            context.fill(CGRect(x: left, y: height - 42 - CGFloat(line) * 16, width: length, height: 5))
+        }
+        return context.makeImage()
+    }
+
     public static func windows(_ count: Int) -> [WindowSnapshot] {
         (0..<count).map { index in
             let app = apps[index % apps.count]
             return WindowSnapshot(
                 id: WindowID(UInt32(1000 + index)), pid: Int32(index % apps.count), appName: app.name,
-                title: titles[index % titles.count],
+                title: titles[index % titles.count], size: sizes[index % sizes.count],
                 isMinimized: index % 7 == 3, isAppHidden: index % 11 == 5, isFullscreen: index % 13 == 8
             )
         }

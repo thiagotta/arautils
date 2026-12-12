@@ -30,7 +30,7 @@ scripts/test.sh                    # unit tests
 scripts/ux-snapshots.sh            # render every screen from fixtures to .build/ux-snapshots
 ```
 
-The first time a build is signed, macOS asks for your login password to let `codesign` use the key; choose **Always Allow**. Without the identity the app is ad-hoc signed and macOS forgets its permissions after every rebuild.
+The identity script asks for your login password once, so that `codesign` can use the key without a dialog at every build. If macOS keeps asking while building, run it again. Debug (`scripts/run.sh debug`) and release builds share one bundle id, certificate and path, so you grant permissions once. The build stops rather than fall back to ad-hoc signing, which would make macOS ask again after every rebuild.
 
 Useful while developing:
 

@@ -1,39 +1,61 @@
 #!/bin/bash
-# Builds build/AraUtils.app.
+# Builds build/AraUtils.app.   Usage: scripts/build-app.sh [release|debug]
 #
-# The bundle is signed with the local "arautils-dev" identity when it exists, so the Accessibility
-# and Screen Recording grants survive rebuilds (macOS ties them to the signature). Without it the
-# bundle is ad-hoc signed and the grants must be given again after each build.
-# Create the identity once with scripts/make-signing-identity.sh.
+# macOS ties Accessibility and Screen Recording grants to an app's identity: its bundle id plus
+# the certificate that signed it. Debug and release therefore share the same bundle id, the same
+# certificate, and the same path, so one grant covers every build.
+#
+# An ad-hoc signature has no certificate, so its identity changes with every build and macOS asks
+# again each time. This script never falls back to one silently: it stops and keeps the previous
+# app. Create the certificate once with scripts/make-signing-identity.sh, or opt in to ad-hoc
+# signing with ARAUTILS_SIGN_IDENTITY=- if you do not mind granting permissions again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 configuration="${1:-release}"
+case "$configuration" in
+    debug | release) ;;
+    *) echo "Usage: $0 [release|debug]" >&2; exit 2 ;;
+esac
 identity="${ARAUTILS_SIGN_IDENTITY:-arautils-dev}"
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Resources/Info.plist)"
 app="build/AraUtils.app"
+staged="build/.staging/AraUtils.app"
+
+if [[ "$identity" != "-" ]] && ! security find-identity -p codesigning | grep -q "\"$identity\""; then
+    echo "error: no \"$identity\" signing certificate. Run scripts/make-signing-identity.sh once." >&2
+    exit 1
+fi
 
 swift build -c "$configuration" --arch arm64
 binary="$(swift build -c "$configuration" --arch arm64 --show-bin-path)/AraUtils"
 
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/AraUtils"
-cp Resources/Info.plist "$app/Contents/Info.plist"
-cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+rm -rf build/.staging
+trap 'rm -rf build/.staging' EXIT
+mkdir -p "$staged/Contents/MacOS" "$staged/Contents/Resources"
+cp "$binary" "$staged/Contents/MacOS/AraUtils"
+cp Resources/Info.plist "$staged/Contents/Info.plist"
+cp Resources/AppIcon.icns "$staged/Contents/Resources/AppIcon.icns"
 
-sign() { codesign --force --sign "$1" --identifier app.arautils.AraUtils "$app" 2>&1; }
-
-if security find-identity -p codesigning 2>/dev/null | grep -q "\"$identity\""; then
-    # A locked keychain makes codesign wait for a dialog; do not hang a build on that.
-    if perl -e 'alarm 30; exec @ARGV' codesign --force --sign "$identity" --identifier app.arautils.AraUtils "$app" 2>&1; then
-        echo "Signed with $identity"
-    else
-        echo "Signing with $identity failed or timed out; falling back to ad-hoc" >&2
-        sign -
-    fi
-else
-    echo "No $identity identity; ad-hoc signing (permissions will need re-granting after each build)" >&2
-    sign -
+# codesign waits for a keychain dialog when it may not use the key freely; do not wait forever.
+if ! perl -e 'alarm shift; exec @ARGV' "${ARAUTILS_SIGN_TIMEOUT:-120}" \
+    codesign --force --sign "$identity" --identifier "$bundle_id" "$staged"; then
+    echo "error: signing with \"$identity\" failed or timed out; $app was left as it was." >&2
+    echo "       If macOS keeps asking for your password, run scripts/make-signing-identity.sh again." >&2
+    exit 1
 fi
 
-echo "Built $app"
+# The requirement is what macOS stores with a grant. Check that it names the certificate, not this
+# particular build.
+if [[ "$identity" != "-" ]]; then
+    requirement="$(codesign -d -r- "$staged" 2>/dev/null | sed -n 's/^.*designated => //p')"
+    if [[ "$requirement" != "identifier \"$bundle_id\" and certificate leaf = H\""*"\"" ]]; then
+        echo "error: unexpected app identity, permissions would not persist: $requirement" >&2
+        exit 1
+    fi
+    echo "Identity: $requirement"
+fi
+
+rm -rf "$app"
+mv "$staged" "$app"
+echo "Built $app ($configuration)"

@@ -24,15 +24,17 @@ enum SnapshotRunner {
             return 1
         }
 
-        let cases: [(name: String, count: Int, selection: Int?)] = [
-            ("empty", 0, nil), ("one", 1, 0), ("five", 5, 1), ("fourteen", 14, 9), ("forty", 40, 22),
-            ("overflow", 160, 150),
+        let cases: [(name: String, count: Int, selection: Int?, thumbnails: Bool)] = [
+            ("empty", 0, nil, false), ("one", 1, 0, false), ("five", 5, 1, false), ("fourteen", 14, 9, false),
+            ("forty", 40, 22, false), ("overflow", 160, 150, false),
+            ("thumbs-one", 1, 0, true), ("thumbs-five", 5, 1, true), ("thumbs-fourteen", 14, 9, true),
+            ("thumbs-forty", 40, 22, true),
         ]
         // Icon Services loads artwork lazily; draw every fixture icon once so no snapshot catches
         // a placeholder.
         let scratch = directory.appendingPathComponent(".warmup.png")
         if let aqua = NSAppearance(named: .aqua) {
-            _ = render(count: 16, selection: nil, appearance: aqua, to: scratch)
+            _ = render(count: 16, selection: nil, thumbnails: false, appearance: aqua, to: scratch)
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             try? FileManager.default.removeItem(at: scratch)
         }
@@ -42,7 +44,7 @@ enum SnapshotRunner {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
             for item in cases {
                 let url = directory.appendingPathComponent("switcher-\(item.name)-\(suffix).png")
-                if render(count: item.count, selection: item.selection, appearance: appearance, to: url) {
+                if render(count: item.count, selection: item.selection, thumbnails: item.thumbnails, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
@@ -50,19 +52,23 @@ enum SnapshotRunner {
         }
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
-            for (name, granted) in [("needed", false), ("granted", true)] {
+            let states = [("needed", false, false), ("granted", true, false), ("all-granted", true, true)]
+            for (name, accessibility, recording) in states {
                 let url = directory.appendingPathComponent("onboarding-\(name)-\(suffix).png")
-                if renderOnboarding(granted: granted, appearance: appearance, to: url) {
+                if renderOnboarding(accessibility: accessibility, recording: recording, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
             }
         }
-        return written == cases.count * 2 + 4 ? 0 : 1
+        return written == cases.count * 2 + 6 ? 0 : 1
     }
 
-    private static func renderOnboarding(granted: Bool, appearance: NSAppearance, to url: URL) -> Bool {
-        let hosted = NSHostingView(rootView: OnboardingContent(accessibilityGranted: granted) {})
+    private static func renderOnboarding(accessibility: Bool, recording: Bool, appearance: NSAppearance, to url: URL) -> Bool {
+        let hosted = NSHostingView(rootView: OnboardingContent(
+            accessibilityGranted: accessibility, screenRecordingGranted: recording,
+            requestAccessibility: {}, requestScreenRecording: {}
+        ))
         let frame = NSRect(origin: .zero, size: hosted.fittingSize)
         let host = WindowBackgroundView(frame: frame)
         hosted.frame = frame
@@ -78,9 +84,13 @@ enum SnapshotRunner {
         return (try? png.write(to: url)) != nil
     }
 
-    private static func render(count: Int, selection: Int?, appearance: NSAppearance, to url: URL) -> Bool {
+    private static func render(count: Int, selection: Int?, thumbnails: Bool, appearance: NSAppearance, to url: URL) -> Bool {
         let content = SwitcherContentView(backgroundStyle: .opaque, icon: SwitcherFixtures.icon)
-        let size = content.show(items: SwitcherFixtures.windows(count), selection: selection, visibleSize: screen)
+        let windows = SwitcherFixtures.windows(count)
+        let size = content.show(
+            items: windows, selection: selection,
+            thumbnails: thumbnails ? SwitcherFixtures.thumbnails(for: windows) : nil, visibleSize: screen
+        )
 
         let canvasFrame = NSRect(x: 0, y: 0, width: size.width + 2 * margin, height: size.height + 2 * margin)
         let canvas = BackdropView(frame: canvasFrame)
@@ -126,6 +136,7 @@ enum Diagnostics {
     static func run() -> Int32 {
         print("arautils diagnostics")
         print("  Accessibility granted: \(AXIsProcessTrusted())")
+        print("  Screen Recording granted: \(CGPreflightScreenCaptureAccess())")
         var allAvailable = true
         for symbol in PrivateSymbols.report {
             print("  \(symbol.available ? "✓" : "✗") \(symbol.name)")

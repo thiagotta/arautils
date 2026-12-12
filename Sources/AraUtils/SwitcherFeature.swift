@@ -12,6 +12,7 @@ final class SwitcherFeature {
     private let icons = AppIconCache()
     private let keyboard = SwitcherKeyboard()
     private let scheduler = MainScheduler()
+    private let thumbnails = ThumbnailService()
     private var panel: SwitcherPanelController?
     private var coordinator: SwitcherCoordinator?
 
@@ -29,7 +30,7 @@ final class SwitcherFeature {
         configuration.showDelay = Tokens.Motion.showDelay
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            configuration: configuration
+            thumbnails: thumbnails, configuration: configuration
         )
         self.coordinator = coordinator
 
@@ -37,8 +38,12 @@ final class SwitcherFeature {
         source.onChange = { [weak coordinator] in coordinator?.catalogDidChange() }
         keyboard.onTrigger = { [weak coordinator] direction, time in coordinator?.trigger(direction, pressedAt: time) }
         keyboard.onMove = { [weak coordinator] direction in coordinator?.move(direction) }
+        keyboard.onMoveRows = { [weak coordinator] delta in coordinator?.moveRows(delta) }
         keyboard.onCancel = { [weak coordinator] in coordinator?.cancel() }
         keyboard.onHoldChanged = { [weak coordinator] isDown in coordinator?.holdChanged(isDown: isDown) }
+        panel.onPointerMoved = { [weak coordinator] index in coordinator?.pointerMoved(over: index) }
+        panel.onPointerActivated = { [weak coordinator] index in coordinator?.pointerActivated(index) }
+        panel.onClickOutside = { [weak coordinator] in coordinator?.pointerClickedOutside() }
 
         source.start()
         guard keyboard.activate() else {

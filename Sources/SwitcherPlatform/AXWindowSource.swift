@@ -78,7 +78,7 @@ public final class AXWindowSource: CatalogProviding {
         func observe(_ name: Notification.Name, _ handler: @escaping @MainActor (AXWindowSource, NSRunningApplication) -> Void) {
             tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-                nonisolated(unsafe) let application = app
+                let application = app
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     handler(self, application)

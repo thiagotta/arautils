@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the app, replaces any running copy, and launches it.
+# Builds the app, replaces any running copy, and launches it.   Usage: scripts/run.sh [release|debug]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

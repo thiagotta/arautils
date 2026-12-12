@@ -5,7 +5,7 @@ Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an
 ## Commands
 
 - `scripts/test.sh` — unit tests (Swift Testing; plain `swift test` fails without Xcode because of search paths).
-- `scripts/build-app.sh` — builds and signs `build/AraUtils.app`. `scripts/run.sh` also relaunches it.
+- `scripts/build-app.sh [release|debug]` — builds and signs `build/AraUtils.app`. `scripts/run.sh [release|debug]` also relaunches it.
 - `scripts/ux-snapshots.sh` — renders every surface from fixtures to `.build/ux-snapshots/*.png`.
 - `openspec validate <change> --strict` — validate a change.
 
@@ -17,5 +17,6 @@ Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an
 - Never block the main thread on Accessibility or capture calls; the summon path does no IPC.
 - A failed query is "no answer", never "empty".
 - No animation on the switcher's hot path. Visual values come from `AraDesign.Tokens`, mirrored in docs/design/design-system.md.
+- Debug and release must look like the same app to macOS privacy permissions: same bundle id, signing certificate and path. Never ad-hoc sign or add a `.debug` bundle id; it makes the user grant permissions again.
 - MIT licence: AltTab is GPL-3.0. Use it to learn macOS behaviour only; never port its code.
 - Features that need Accessibility or Screen Recording cannot be verified without a human granting the permission; say so explicitly rather than assuming they work.

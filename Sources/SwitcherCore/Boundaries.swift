@@ -1,12 +1,40 @@
+import CoreGraphics
 import Foundation
 
 /// Shows the switcher on screen.
 @MainActor
 public protocol SwitcherPresenting: AnyObject {
-    func present(items: [WindowSnapshot], selection: Int?)
+    /// Puts the panel on screen. `thumbnails` is nil when thumbnails are switched off (tiles are
+    /// then uniform and show icons); otherwise it holds the images already cached, possibly none.
+    func present(items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]?)
     func select(_ index: Int)
+    /// Removes a tile; the thumbnails already shown stay.
     func remove(at index: Int, selection: Int?)
+    /// Replaces one tile's picture in place, without moving anything.
+    func setThumbnail(_ image: CGImage, for window: WindowID)
+    /// The index reached by moving `delta` rows from `index` in the layout on screen, or nil at
+    /// the edge or when nothing is shown.
+    func index(from index: Int, movingRows delta: Int) -> Int?
     func dismiss()
+}
+
+/// Pictures of windows. Reading the cache is instant; capturing happens elsewhere and reports
+/// back on the main actor.
+@MainActor
+public protocol ThumbnailProviding: AnyObject {
+    /// False when the user has not allowed screen recording; nothing is captured then.
+    var isEnabled: Bool { get }
+    func cached(for window: WindowID) -> CGImage?
+    /// Captures these windows in the order given, replacing any refresh still running.
+    /// `deliver` is called once per captured window.
+    func refresh(
+        _ windows: [WindowSnapshot], maxPixelHeight: Int,
+        deliver: @escaping @MainActor (WindowID, CGImage) -> Void
+    )
+    /// Stops the running refresh; captures that finish afterwards are not delivered.
+    func cancelRefresh()
+    /// Releases images of windows that no longer exist.
+    func prune(keeping alive: Set<WindowID>)
 }
 
 /// Brings a window to the front and gives it keyboard focus.

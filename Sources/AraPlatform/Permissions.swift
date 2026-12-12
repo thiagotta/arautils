@@ -9,11 +9,35 @@ public final class Permissions: ObservableObject {
     /// Accessibility: required to list windows, focus them, and notice the hold key being released.
     @Published public private(set) var accessibilityGranted: Bool
 
+    /// Screen Recording: optional, enables window thumbnails. macOS fixes the answer for the life
+    /// of the process, so this is what was true when arautils started.
+    public let screenRecordingGranted: Bool
+    private var askedForScreenRecording = false
+
     private var pollTimer: Timer?
     private var observer: NSObjectProtocol?
 
     public init() {
         accessibilityGranted = AXIsProcessTrusted()
+        screenRecordingGranted = CGPreflightScreenCaptureAccess()
+    }
+
+    /// The first call shows the system's own prompt, which adds arautils to the Screen Recording
+    /// list; later calls open the pane. Never called unless the user asks.
+    public func requestScreenRecording() {
+        if askedForScreenRecording {
+            openScreenRecordingSettings()
+        } else {
+            askedForScreenRecording = true
+            // Returns at once; when the system has already asked before, it shows nothing.
+            if !CGRequestScreenCaptureAccess() { openScreenRecordingSettings() }
+        }
+    }
+
+    public func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Starts tracking changes. The system posts a distributed notification when any app's

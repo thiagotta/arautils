@@ -134,4 +134,49 @@ private final class Session {
         }
         #expect(machine.phase == .idle)
     }
+
+    // MARK: Direct selection and activation
+
+    @Test func selectMovesTheVisibleSelection() {
+        let machine = opened()
+        #expect(machine.handle(.select(2)) == [.select(2)])
+        #expect(machine.selection == 2)
+    }
+
+    @Test func selectingTheCurrentIndexDoesNothing() {
+        let machine = opened()
+        #expect(machine.handle(.select(1)).isEmpty)
+    }
+
+    @Test func selectBeforeThePanelIsShownIsRememberedSilently() {
+        let machine = opened(visible: false)
+        #expect(machine.handle(.select(2)).isEmpty)
+        #expect(machine.handle(.showDelayElapsed) == [.present(selection: 2)])
+    }
+
+    @Test func selectOutOfRangeIsIgnored() {
+        let machine = opened()
+        #expect(machine.handle(.select(3)).isEmpty)
+        #expect(machine.handle(.select(-1)).isEmpty)
+        #expect(machine.selection == 1)
+    }
+
+    @Test func activateCommitsThatIndexAndEndsTheSession() {
+        let machine = opened()
+        #expect(machine.handle(.activate(0)) == [.commit(0), .endSession])
+        #expect(machine.phase == .idle)
+        #expect(machine.selection == nil)
+    }
+
+    @Test func activateOutOfRangeLeavesTheSessionOpen() {
+        let machine = opened()
+        #expect(machine.handle(.activate(9)).isEmpty)
+        #expect(machine.phase == .visible)
+    }
+
+    @Test func selectAndActivateDoNothingWhenIdle() {
+        let machine = Session()
+        #expect(machine.handle(.select(0)).isEmpty)
+        #expect(machine.handle(.activate(0)).isEmpty)
+    }
 }

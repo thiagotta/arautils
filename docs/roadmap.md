@@ -7,7 +7,7 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates. O
 | # | Change | Scope | Status |
 |---|---|---|---|
 | 1 | `switcher-foundation` | App shell, Accessibility onboarding, live window catalog (current Space, minimised, hidden), MRU order, ⌥⇥ hold-and-release session, glass panel with icon tiles and state badges, focus sequence, snapshot gallery | Built; live checks pending |
-| 2 | `switcher-thumbnails` | Window thumbnails (ScreenCaptureKit, cached, filled in after the panel shows), optional Screen Recording permission, real aspect ratios, pointer hover and click, click-outside to dismiss, key repeat, ↑ ↓ between rows | **MVP** |
+| 2 | `switcher-thumbnails` | Window thumbnails (ScreenCaptureKit, cached, filled in after the panel shows), optional Screen Recording permission, real aspect ratios, pointer hover and click, click-outside to dismiss, key repeat, ↑ ↓ between rows | Built (**MVP**); live checks pending |
 | 3 | `switcher-spaces` | Windows on other Spaces and in full screen (WindowServer enumeration and events), Space badge, cross-Space focus repair, wake/unlock resync | Planned |
 | 4 | `switcher-actions` | Close, minimise, full screen, quit and hide from the switcher (W / M / F / Q / H), hover controls, middle-click close | Planned |
 | 5 | `settings` | Settings window: shortcut recorder, show delay, which windows to list (minimised, hidden, current Space, current screen, active app only), tile size, start at login, hide menu bar icon | Planned |

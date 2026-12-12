@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import SwitcherCore
@@ -11,12 +12,41 @@ import Testing
 
 @MainActor private final class FakePresenter: SwitcherPresenting {
     var log: [String] = []
-    func present(items: [WindowSnapshot], selection: Int?) {
+    var presentedThumbnails: [WindowID: CGImage]?
+    var rowTargets: [Int: Int] = [:]
+    func present(items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]?) {
+        presentedThumbnails = thumbnails
         log.append("present \(items.map(\.id.raw)) sel=\(selection.map(String.init) ?? "nil")")
     }
+    func setThumbnail(_ image: CGImage, for window: WindowID) { log.append("thumbnail \(window.raw)") }
+    func index(from index: Int, movingRows delta: Int) -> Int? { rowTargets[index * 10 + delta] }
     func select(_ index: Int) { log.append("select \(index)") }
     func remove(at index: Int, selection: Int?) { log.append("remove \(index) sel=\(selection.map(String.init) ?? "nil")") }
     func dismiss() { log.append("dismiss") }
+}
+
+@MainActor private final class FakeThumbnails: ThumbnailProviding {
+    var isEnabled = true
+    var cache: [WindowID: CGImage] = [:]
+    var requested: [[UInt32]] = []
+    var cancels = 0
+    var pruned: [Set<WindowID>] = []
+    var deliver: (@MainActor (WindowID, CGImage) -> Void)?
+    func cached(for window: WindowID) -> CGImage? { cache[window] }
+    func refresh(_ windows: [WindowSnapshot], maxPixelHeight: Int, deliver: @escaping @MainActor (WindowID, CGImage) -> Void) {
+        requested.append(windows.map(\.id.raw))
+        self.deliver = deliver
+    }
+    func cancelRefresh() { cancels += 1 }
+    func prune(keeping alive: Set<WindowID>) { pruned.append(alive) }
+
+    static func image() -> CGImage {
+        let context = CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        return context.makeImage()!
+    }
 }
 
 @MainActor private final class FakeFocuser: WindowFocusing {
@@ -81,14 +111,23 @@ import Testing
     let focuser = FakeFocuser()
     let input = FakeInput()
     let scheduler = FakeScheduler()
+    let thumbnails = FakeThumbnails()
     let coordinator: SwitcherCoordinator
 
-    init(windows: [UInt32] = [1, 2, 3], focused: UInt32? = 1) {
+    init(windows: [UInt32] = [1, 2, 3], focused: UInt32? = 1, thumbnailsEnabled: Bool = false) {
+        thumbnails.isEnabled = thumbnailsEnabled
         catalog.orderedWindows = windows.map { WindowSnapshot(id: WindowID($0), pid: 1, appName: "App", title: "W\($0)") }
         catalog.focusedWindow = focused.map(WindowID.init)
         coordinator = SwitcherCoordinator(
-            catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler
+            catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler,
+            thumbnails: thumbnails
         )
+    }
+
+    /// Opens a session and lets the show delay pass.
+    func show() {
+        coordinator.trigger(.forward)
+        scheduler.advance(by: 0.1)
     }
 }
 
@@ -217,5 +256,150 @@ import Testing
         h.coordinator.holdChanged(isDown: false)
         #expect(h.presenter.log == ["present [1, 2, 3] sel=2", "select 1", "dismiss"])
         #expect(h.focuser.focused == [2])
+    }
+
+    // MARK: Pointer
+
+    @Test func hoverSelectsAndReleaseSwitchesToTheHoveredWindow() {
+        let h = Harness()
+        h.show()
+        h.coordinator.pointerMoved(over: 2)
+        h.coordinator.pointerMoved(over: 2)
+        h.input.isHoldDown = false
+        h.coordinator.holdChanged(isDown: false)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "select 2", "dismiss"])
+        #expect(h.focuser.focused == [3])
+    }
+
+    @Test func clickSwitchesAtOnceEvenWhileTheModifierIsHeld() {
+        let h = Harness()
+        h.show()
+        h.coordinator.pointerActivated(2)
+        #expect(h.focuser.focused == [3])
+        #expect(h.presenter.log.last == "dismiss")
+        #expect(!h.coordinator.isSessionOpen)
+        #expect(h.input.ended == 1)
+    }
+
+    @Test func clickOutsideCancelsWithoutSwitching() {
+        let h = Harness()
+        h.show()
+        h.coordinator.pointerClickedOutside()
+        #expect(h.focuser.focused.isEmpty)
+        #expect(!h.coordinator.isSessionOpen)
+    }
+
+    @Test func pointerIsIgnoredBeforeThePanelIsShown() {
+        let h = Harness()
+        h.coordinator.trigger(.forward)
+        h.coordinator.pointerMoved(over: 2)
+        h.coordinator.pointerActivated(2)
+        h.coordinator.pointerClickedOutside()
+        #expect(h.coordinator.isSessionOpen)
+        #expect(h.focuser.focused.isEmpty)
+        h.scheduler.advance(by: 0.1)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1"])
+    }
+
+    @Test func outOfRangePointerIndexesAreIgnored() {
+        let h = Harness()
+        h.show()
+        h.coordinator.pointerMoved(over: 7)
+        h.coordinator.pointerActivated(-1)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1"])
+        #expect(h.coordinator.isSessionOpen)
+    }
+
+    // MARK: Rows
+
+    @Test func rowKeysAskThePresenterForTheTarget() {
+        let h = Harness()
+        h.show()
+        h.presenter.rowTargets[1 * 10 + 1] = 2
+        h.coordinator.moveRows(1)
+        h.coordinator.moveRows(1) // no row below index 2
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "select 2"])
+    }
+
+    @Test func rowKeysDoNothingBeforeThePanelIsShown() {
+        let h = Harness()
+        h.presenter.rowTargets[1 * 10 + 1] = 2
+        h.coordinator.trigger(.forward)
+        h.coordinator.moveRows(1)
+        h.scheduler.advance(by: 0.1)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1"])
+    }
+
+    // MARK: Thumbnails
+
+    @Test func cachedThumbnailsArriveWithThePanelAndARefreshStartsNearestFirst() {
+        let h = Harness(windows: [1, 2, 3, 4, 5], thumbnailsEnabled: true)
+        h.thumbnails.cache[WindowID(3)] = FakeThumbnails.image()
+        h.coordinator.trigger(.backward) // selects index 4
+        h.scheduler.advance(by: 0.1)
+        #expect(h.presenter.presentedThumbnails?.keys.map(\.raw) == [3])
+        #expect(h.thumbnails.requested == [[5, 4, 3, 2, 1]])
+    }
+
+    @Test func nothingIsCapturedWhenThumbnailsAreOff() {
+        let h = Harness()
+        h.thumbnails.cache[WindowID(2)] = FakeThumbnails.image()
+        h.show()
+        #expect(h.presenter.presentedThumbnails == nil)
+        #expect(h.thumbnails.requested.isEmpty)
+    }
+
+    @Test func quickTapCapturesNothing() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.coordinator.trigger(.forward)
+        h.scheduler.advance(by: 0.04)
+        h.coordinator.holdChanged(isDown: false)
+        #expect(h.thumbnails.requested.isEmpty)
+        #expect(h.focuser.focused == [2])
+    }
+
+    @Test func minimisedAndHiddenWindowsAreNotCaptured() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.catalog.orderedWindows[1].isMinimized = true
+        h.catalog.orderedWindows[2].isAppHidden = true
+        h.show()
+        #expect(h.thumbnails.requested == [[1]])
+    }
+
+    @Test func arrivingThumbnailsAreShownInPlace() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.show()
+        h.thumbnails.deliver?(WindowID(2), FakeThumbnails.image())
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "thumbnail 2"])
+    }
+
+    @Test func lateThumbnailsAreDroppedAndTheRefreshIsCancelledWhenTheSessionEnds() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.show()
+        let firstSession = h.thumbnails.deliver
+        h.coordinator.cancel()
+        #expect(h.thumbnails.cancels == 1)
+        firstSession?(WindowID(2), FakeThumbnails.image())
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "dismiss"])
+
+        h.show()
+        firstSession?(WindowID(2), FakeThumbnails.image())
+        #expect(!h.presenter.log.contains("thumbnail 2"), "a capture from an earlier session is not shown")
+    }
+
+    @Test func thumbnailsOfClosedWindowsAreReleased() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.catalog.orderedWindows.remove(at: 1)
+        h.coordinator.catalogDidChange()
+        #expect(h.thumbnails.pruned == [[WindowID(1), WindowID(3)]])
+    }
+
+    @Test func aThumbnailForAWindowThatClosedMidSessionIsDropped() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.show()
+        h.catalog.orderedWindows.remove(at: 2)
+        h.coordinator.catalogDidChange()
+        h.thumbnails.deliver?(WindowID(3), FakeThumbnails.image())
+        #expect(!h.presenter.log.contains("thumbnail 3"))
     }
 }

@@ -14,7 +14,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | `space.lg` | 16 | HUD panel padding |
 | `space.xl` | 24 | window content margins |
 
-### Radii (pt, continuous corners, concentric)
+### Radii (pt, concentric; continuous corners, except tiles, whose selection border needs circular ones)
 
 | Token | Value | Use |
 |---|---|---|
@@ -44,6 +44,8 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Hover fill | `labelColor` at 8% |
 | Thumbnail placeholder fill | `labelColor` at 6% |
 | Hairline | `separatorColor`, 1 physical pixel |
+| Thumbnail outline | hairline, drawn on the edge of every thumbnail |
+| Badge fill | black at 65% in both appearances, white symbol, hairline white outline at 50% |
 
 ### Motion
 
@@ -72,7 +74,7 @@ Borderless non-activating panel above all windows, centred on the screen with ke
 └──────────────────────────┘             truncating tail
 ```
 
-State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule, material fill, secondary label colour.
+State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule in the badge fill. The fill does not follow the system appearance, because the thumbnail beneath it doesn't either.
 
 ### Onboarding / permission window
 

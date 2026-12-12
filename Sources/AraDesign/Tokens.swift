@@ -25,7 +25,12 @@ public enum Tokens {
         public static var selectionFill: NSColor { .controlAccentColor.withAlphaComponent(0.22) }
         public static var selectionRing: NSColor { .controlAccentColor }
         public static var placeholderFill: NSColor { .labelColor.withAlphaComponent(0.06) }
-        public static var badgeFill: NSColor { .labelColor.withAlphaComponent(0.55) }
+        /// The same in light and dark: badges sit on window pictures, whose colours follow the
+        /// window rather than the system appearance.
+        public static var badgeFill: NSColor { NSColor(white: 0, alpha: 0.65) }
+        public static var badgeOutline: NSColor { NSColor(white: 1, alpha: 0.5) }
+        /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.
+        public static var thumbnailOutline: NSColor { .separatorColor }
     }
 
     public enum Motion {

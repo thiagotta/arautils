@@ -21,9 +21,9 @@ public final class AppIconCache {
     public func warm(_ application: NSRunningApplication) {
         let pid = application.processIdentifier
         guard icons[pid] == nil else { return }
-        nonisolated(unsafe) let app = application
+        let app = application
         DispatchQueue.global(qos: .utility).async {
-            nonisolated(unsafe) let icon = app.icon
+            let icon = app.icon
             DispatchQueue.main.async { [weak self] in
                 if let icon { self?.icons[pid] = icon }
             }
@@ -72,6 +72,8 @@ public final class MainScheduler: Scheduling {
 public final class SwitcherKeyboard: SessionInput {
     public var onTrigger: (@MainActor (SwitcherMachine.Direction, TimeInterval) -> Void)?
     public var onMove: (@MainActor (SwitcherMachine.Direction) -> Void)?
+    /// ↑ (-1) or ↓ (+1).
+    public var onMoveRows: (@MainActor (Int) -> Void)?
     public var onCancel: (@MainActor () -> Void)?
     public var onHoldChanged: (@MainActor (Bool) -> Void)?
 
@@ -81,6 +83,7 @@ public final class SwitcherKeyboard: SessionInput {
     private let hotkeys = HotkeyCenter.shared
     private var triggerKeys: [HotkeyCenter.Registration] = []
     private var sessionKeys: [HotkeyCenter.Registration] = []
+    private let repeater = KeyRepeater()
     private var watcher: ModifierWatcher?
     private var wakeToken: NSObjectProtocol?
 
@@ -94,8 +97,14 @@ public final class SwitcherKeyboard: SessionInput {
     public func activate() -> Bool {
         guard !isActive else { return true }
         let tab = KeyCombo(keyCode: KeyCode.tab, modifiers: hold)
-        let forward = hotkeys.register(tab) { [weak self] time in self?.onTrigger?(.forward, time) }
-        let backward = hotkeys.register(tab.adding(.shift)) { [weak self] time in self?.onTrigger?(.backward, time) }
+        let forward = hotkeys.register(tab) { [weak self] time in
+            self?.onTrigger?(.forward, time)
+            self?.repeatWhileHeld(KeyCode.tab) { [weak self] in self?.onMove?(.forward) }
+        }
+        let backward = hotkeys.register(tab.adding(.shift)) { [weak self] time in
+            self?.onTrigger?(.backward, time)
+            self?.repeatWhileHeld(KeyCode.tab) { [weak self] in self?.onMove?(.backward) }
+        }
         triggerKeys = [forward, backward].compactMap { $0 }
         guard forward != nil else {
             deactivate()
@@ -131,22 +140,42 @@ public final class SwitcherKeyboard: SessionInput {
 
     public func sessionDidBegin() {
         guard sessionKeys.isEmpty else { return }
-        func add(_ keyCode: UInt32, _ action: @escaping @MainActor () -> Void) {
+        func add(_ keyCode: UInt32, repeats: Bool = true, _ action: @escaping @MainActor () -> Void) {
             let combo = KeyCombo(keyCode: keyCode, modifiers: hold)
             // Shift may still be held from stepping backwards, so capture both variants.
             for variant in [combo, combo.adding(.shift)] {
-                if let registration = hotkeys.register(variant, handler: { _ in action() }) {
+                let handler: HotkeyCenter.Handler = { [weak self] _ in
+                    action()
+                    if repeats { self?.repeatWhileHeld(keyCode, action) }
+                }
+                if let registration = hotkeys.register(variant, handler: handler) {
                     sessionKeys.append(registration)
                 }
             }
         }
-        add(KeyCode.escape) { [weak self] in self?.onCancel?() }
+        add(KeyCode.escape, repeats: false) { [weak self] in self?.onCancel?() }
         add(KeyCode.rightArrow) { [weak self] in self?.onMove?(.forward) }
         add(KeyCode.leftArrow) { [weak self] in self?.onMove?(.backward) }
+        add(KeyCode.downArrow) { [weak self] in self?.onMoveRows?(1) }
+        add(KeyCode.upArrow) { [weak self] in self?.onMoveRows?(-1) }
     }
 
     public func sessionDidEnd() {
+        repeater.stop()
         sessionKeys.forEach(hotkeys.unregister)
         sessionKeys = []
+    }
+
+    /// Global shortcuts fire once per press; repeat the step while the key and the hold modifier
+    /// both stay down and a session is open.
+    private func repeatWhileHeld(_ keyCode: UInt32, _ action: @escaping @MainActor () -> Void) {
+        repeater.begin(
+            keyCode: keyCode,
+            whileTrue: { [weak self] in
+                guard let self else { return false }
+                return !self.sessionKeys.isEmpty && self.isHoldDown
+            },
+            action: action
+        )
     }
 }

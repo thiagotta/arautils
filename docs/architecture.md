@@ -58,7 +58,7 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 - `@MainActor`: catalog, coordinator, UI, hotkey handling (Carbon delivers on the main thread), AX observer callbacks (their run-loop source is on the main run loop; callbacks only enqueue work).
 - Background concurrent queue: all AX reads and the focus sequence, under a 1 s global AX messaging timeout.
 - Dedicated thread: the modifier event tap's run loop.
-- Actor: `ThumbnailService`, limiting captures in flight.
+- Actor: the capture worker inside `ThumbnailService`, limiting captures to two in flight. The image cache itself is main-actor. Captures run only while the panel is visible.
 - Stale results are discarded by generation counters (per session and per app scan).
 
 ## Testing strategy
@@ -69,7 +69,7 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 
 ## Build and signing
 
-`scripts/build-app.sh` runs `swift build -c release`, assembles `build/AraUtils.app` and signs it with the local `arautils-dev` identity when available (so Accessibility and Screen Recording grants survive rebuilds), falling back to ad-hoc signing.
+`scripts/build-app.sh [release|debug]` builds, assembles `build/AraUtils.app` and signs it with the local `arautils-dev` identity. macOS ties Accessibility and Screen Recording grants to bundle id plus certificate, so both configurations use the same bundle id, certificate and path, and the script fails rather than fall back to ad-hoc signing. The executable refuses to start the app outside its bundle (`swift run`), where it would ask for permissions under another identity.
 
 ## Specs and workflow
 

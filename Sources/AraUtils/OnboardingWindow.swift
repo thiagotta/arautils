@@ -29,23 +29,30 @@ private struct OnboardingView: View {
     @State private var askedSystem = false
 
     var body: some View {
-        OnboardingContent(accessibilityGranted: permissions.accessibilityGranted) {
-            // The first request makes macOS add arautils to the Accessibility list and offer
-            // to open System Settings; after that, go straight to the pane.
-            if askedSystem {
-                permissions.openAccessibilitySettings()
-            } else {
-                askedSystem = true
-                permissions.requestAccessibility()
-            }
-        }
+        OnboardingContent(
+            accessibilityGranted: permissions.accessibilityGranted,
+            screenRecordingGranted: permissions.screenRecordingGranted,
+            requestAccessibility: {
+                // The first request makes macOS add arautils to the Accessibility list and offer
+                // to open System Settings; after that, go straight to the pane.
+                if askedSystem {
+                    permissions.openAccessibilitySettings()
+                } else {
+                    askedSystem = true
+                    permissions.requestAccessibility()
+                }
+            },
+            requestScreenRecording: permissions.requestScreenRecording
+        )
     }
 }
 
 /// The onboarding layout as a function of permission state, so it can be rendered in snapshots.
 struct OnboardingContent: View {
     let accessibilityGranted: Bool
+    let screenRecordingGranted: Bool
     let requestAccessibility: () -> Void
+    let requestScreenRecording: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.xl) {
@@ -62,12 +69,24 @@ struct OnboardingContent: View {
                 }
             }
 
-            PermissionRow(
-                title: "Accessibility",
-                reason: "Lets arautils list your open windows and bring the one you choose to the front.",
-                granted: accessibilityGranted,
-                action: requestAccessibility
-            )
+            VStack(spacing: Tokens.Space.sm) {
+                PermissionRow(
+                    title: "Accessibility",
+                    reason: "Lets arautils list your open windows and bring the one you choose to the front.",
+                    granted: accessibilityGranted,
+                    isPrimary: true,
+                    action: requestAccessibility
+                )
+                PermissionRow(
+                    title: "Screen Recording",
+                    tag: "Optional",
+                    reason: "Shows a picture of each window in the switcher. Without it you'll see app icons.",
+                    note: "Pictures appear the next time arautils starts after you allow this.",
+                    granted: screenRecordingGranted,
+                    isPrimary: false,
+                    action: requestScreenRecording
+                )
+            }
 
             if accessibilityGranted {
                 Label("You're set. Hold ⌥ and press ⇥ to switch windows.", systemImage: "keyboard")
@@ -81,8 +100,13 @@ struct OnboardingContent: View {
 
 private struct PermissionRow: View {
     let title: String
+    var tag: String?
     let reason: String
+    /// Extra guidance shown until the permission is granted.
+    var note: String?
     let granted: Bool
+    /// Only the permission the app cannot work without gets the prominent button.
+    let isPrimary: Bool
     let action: () -> Void
 
     var body: some View {
@@ -92,17 +116,37 @@ private struct PermissionRow: View {
                 .foregroundStyle(granted ? Color.green : Color.secondary)
                 .accessibilityLabel(granted ? "Allowed" : "Not allowed yet")
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
+                HStack(spacing: Tokens.Space.sm) {
+                    Text(title).font(.headline)
+                    if let tag {
+                        Text(tag)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(.quaternary, in: Capsule())
+                    }
+                }
                 Text(reason)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let note, !granted {
+                    Text(note)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if granted {
                 Text("Allowed").foregroundStyle(.secondary)
             } else {
-                Button("Open System Settings", action: action)
-                    .buttonStyle(.borderedProminent)
+                if isPrimary {
+                    Button("Open System Settings", action: action).buttonStyle(.borderedProminent)
+                } else {
+                    Button("Open System Settings", action: action).buttonStyle(.bordered)
+                }
             }
         }
         .padding(Tokens.Space.md)

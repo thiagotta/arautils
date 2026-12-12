@@ -28,6 +28,10 @@ public struct SwitcherMachine: Equatable, Sendable {
         case showDelayElapsed
         /// The window at this index closed during the session.
         case itemRemoved(at: Int)
+        /// Select this index directly (pointer hover, row navigation).
+        case select(Int)
+        /// Switch to this index now and close the session (click).
+        case activate(Int)
     }
 
     public enum Effect: Equatable, Sendable {
@@ -85,6 +89,16 @@ public struct SwitcherMachine: Equatable, Sendable {
         case (_, .cancel):
             reset()
             return [.endSession]
+
+        case (_, .select(let index)):
+            guard index >= 0, index < count, index != selection else { return [] }
+            selection = index
+            return phase == .visible ? [.select(index)] : []
+
+        case (_, .activate(let index)):
+            guard index >= 0, index < count else { return [] }
+            reset()
+            return [.commit(index), .endSession]
 
         case (_, .itemRemoved(let index)):
             guard index >= 0, index < count else { return [] }
