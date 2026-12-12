@@ -14,7 +14,7 @@
 
 **7. Requests are numbered.** A window can have several requests under way. Only the latest may turn the ring back to the accent colour. Departures are tracked per window for close and per app for quit.
 
-Actions and keys are the conventional ones, which AltTab also uses (from its public documentation); no code is taken from it.
+Actions and keys are the conventional ones for window switchers.
 
 ## Risks
 - Q is next to ⇥. The panel must be visible, there is no repeat, and quitting is the polite kind, so apps with unsaved work ask.

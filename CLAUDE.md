@@ -1,6 +1,6 @@
 # AraUtils
 
-Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an AltTab-style window switcher. See README.md, docs/development.md, docs/architecture.md and docs/roadmap.md.
+Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: a window switcher that goes through individual windows. See README.md, docs/development.md, docs/architecture.md and docs/roadmap.md.
 
 ## Commands
 
@@ -24,5 +24,5 @@ Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an
 - No animation on the switcher's hot path. Visual values come from `AraDesign.Tokens`, mirrored in docs/design/design-system.md.
 - Debug and release must look like the same app to macOS privacy permissions: same bundle id, signing certificate and path. Never ad-hoc sign or add a `.debug` bundle id; it makes the user grant permissions again.
 - Never run the app's executable directly, or a copy of it: macOS then asks for permissions in the name of the app that owns the shell (Terminal, Claude). Use `scripts/run.sh`, `scripts/diagnose.sh` or `open`.
-- MIT licence: AltTab is GPL-3.0. Use it to learn macOS behaviour only; never port its code.
+- MIT licence: never port code from GPL-licensed apps. Use them to learn macOS behaviour only.
 - Features that need Accessibility or Screen Recording cannot be verified without a human granting the permission; say so explicitly rather than assuming they work.

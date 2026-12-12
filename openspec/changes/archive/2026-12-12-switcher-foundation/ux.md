@@ -85,7 +85,7 @@ None. The panel appears, updates and disappears in single frames. The 100 ms sho
 | ⌥ release → focus sequence started | ≤ 10 ms | signpost `switcher.commit` |
 
 ## Alternatives considered
-- **Make the panel key and read keys with a local monitor (AltTab's approach)** — rejected: taking key status changes the front app's focus appearance and needs re-keying logic. Session-scoped global hotkeys keep the panel completely passive.
+- **Make the panel key and read keys with a local monitor** — rejected: taking key status changes the front app's focus appearance and needs re-keying logic. Session-scoped global hotkeys keep the panel completely passive.
 - **Show instantly, no delay** — rejected: every quick tap would flash a panel the user does not need.
 - **Icon-only tiles without a slot** — rejected: the grid would change shape when thumbnails arrive in the next change; using the slot now keeps muscle memory and layout stable.
 - **Animate selection** — rejected by the Instant principle.

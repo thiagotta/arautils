@@ -2,7 +2,7 @@
 
 ## Why
 
-Icons and titles are not enough to tell two windows of the same app apart; people recognise windows by how they look. This change adds live window thumbnails and the remaining everyday input (pointer, key repeat, row navigation), which together make the switcher a usable replacement for AltTab's core: the MVP.
+Icons and titles are not enough to tell two windows of the same app apart; people recognise windows by how they look. This change adds live window thumbnails and the remaining everyday input (pointer, key repeat, row navigation), which together make the switcher usable every day: the MVP.
 
 ## What Changes
 

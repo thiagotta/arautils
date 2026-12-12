@@ -57,7 +57,7 @@ Want to work on it? Start with [docs/development.md](docs/development.md).
 
 ## Acknowledgements
 
-The switcher's behaviour is modelled on [AltTab](https://github.com/lwouis/alt-tab-macos) (GPL-3.0). AraUtils shares no code with it; its source was studied to learn how macOS behaves. The technique for making a specific window key comes from [yabai](https://github.com/koekeishiya/yabai) (MIT).
+The technique for making a specific window key comes from [yabai](https://github.com/koekeishiya/yabai) (MIT).
 
 ## Licence
 

@@ -20,8 +20,6 @@
 
 **5. Still an `.icns`, not a layered icon.** A layered icon needs Xcode's `actool`, and the project builds without Xcode. Xcode is on this Mac, so a later change can compile the layers once and commit the result.
 
-AltTab was not consulted; nothing here depends on its behaviour.
-
 ## Risks / Trade-offs
 - [macOS keeps showing the old icon from its cache] → It usually refreshes when the app is replaced. If not, note what helped in `qa.md`; do not clear system caches from a script.
 - [Artwork changed but not exported, or exported under another name] → The steps and names are in `docs/design/design-system.md`.

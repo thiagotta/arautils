@@ -14,8 +14,8 @@ The setup window SHALL say that AraUtils is ready only while the switcher is run
 - **THEN** the switcher starts and the heading reads "AraUtils is ready"
 
 ### Requirement: Another switcher is pointed out
-While AltTab is running, the setup window SHALL say that it normally uses the same shortcut and offer to quit it. AraUtils SHALL NOT quit it without a click.
+While another switcher known to use ⌥⇥ by default is running, the setup window SHALL say that it normally uses the same shortcut and offer to quit it. AraUtils SHALL NOT quit it without a click.
 
-#### Scenario: AltTab running
-- **WHEN** the setup window is open and AltTab is running
-- **THEN** a row names AltTab with a Quit AltTab button, and it disappears once AltTab has quit
+#### Scenario: Another switcher running
+- **WHEN** the setup window is open and such a switcher is running
+- **THEN** a row names it with a button to quit it, and the row disappears once it has quit

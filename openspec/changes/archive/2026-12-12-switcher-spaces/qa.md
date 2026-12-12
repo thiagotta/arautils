@@ -37,7 +37,7 @@ The setup window can say "AraUtils is ready" when ⌥⇥ could not be registered
 - Stage Manager, and two displays compared with the numbers in Mission Control.
 
 ## For the user to check
-Run `scripts/run.sh`, quit AltTab, allow Accessibility, and add a second desktop in Mission Control.
+Run `scripts/run.sh`, quit other switchers, allow Accessibility, and add a second desktop in Mission Control.
 1. Put one window of an app on each desktop. From Desktop 1 choose the other one and type at once → the letters land in it.
 2. Switch to Desktop 2, then at once ⌘⇥ back → you stay back.
 3. Go to an empty desktop, hold ⌥⇥, choose the first tile → it takes you there.

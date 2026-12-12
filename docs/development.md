@@ -24,7 +24,7 @@ log stream --level debug --predicate 'subsystem == "app.arautils"'
 ## Where things are
 
 - [architecture.md](architecture.md) — modules, data flow, concurrency and testing strategy.
-- [research/alttab-analysis.md](research/alttab-analysis.md) — how AltTab works, which informed the design.
+- [research/window-switching-on-macos.md](research/window-switching-on-macos.md) — how macOS behaves for a window switcher, which informed the design.
 - [design/design-system.md](design/design-system.md) — visual tokens and patterns.
 - [roadmap.md](roadmap.md) — iterations, shipped and planned.
 - [openspec/](../openspec/) — behaviour specs and change history ([OpenSpec](https://github.com/Fission-AI/OpenSpec)).

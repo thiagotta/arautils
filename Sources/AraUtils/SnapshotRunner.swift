@@ -71,7 +71,7 @@ enum SnapshotRunner {
                 let url = directory.appendingPathComponent("onboarding-\(name)-\(suffix).png")
                 if renderOnboarding(
                     accessibility: accessibility, running: accessibility && name != "no-shortcut",
-                    otherSwitcher: name == "other-switcher" || name == "no-shortcut" ? "AltTab" : nil,
+                    otherSwitcher: name == "other-switcher" || name == "no-shortcut" ? "Other Switcher" : nil,
                     recording: recording, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1

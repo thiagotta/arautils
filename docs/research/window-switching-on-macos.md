@@ -1,8 +1,6 @@
-# How AltTab for macOS works
+# Window switching on macOS
 
-A study of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-tab-macos) at release 11.11.0 (commit `9daadca`, December 2026), made by reading its source. AltTab is GPL-3.0; AraUtils is MIT, so this document records **mechanisms and macOS API behaviour** learned from it, and AraUtils implements them with its own code. Nothing here is copied from AltTab's source.
-
-Measurements quoted are the AltTab authors' own, taken from their comments.
+How macOS behaves for a window switcher, and the mechanisms that work. Learned by studying an existing GPL-licensed switcher, so this document records **mechanisms and macOS API behaviour** only, and AraUtils implements them with its own code. Nothing here is copied from that app's source. Measurements quoted are its authors' own.
 
 ## 1. Shape of the app
 
@@ -13,7 +11,7 @@ Measurements quoted are the AltTab authors' own, taken from their comments.
 
 ## 2. Keyboard: summon, cycle, commit
 
-AltTab combines four mechanisms because no single one is sufficient.
+Four mechanisms are combined because no single one is sufficient.
 
 | Need | Mechanism | Why |
 |---|---|---|
@@ -24,7 +22,7 @@ AltTab combines four mechanisms because no single one is sufficient.
 
 Hard-won details:
 
-- **Events arrive out of order or go missing.** The Carbon stream and the tap stream are not ordered relative to each other, and a hotkey "released" can be dropped. AltTab re-checks the physical modifier state after every handled event and polls while a session is open, so a lost release still commits.
+- **Events arrive out of order or go missing.** The Carbon stream and the tap stream are not ordered relative to each other, and a hotkey "released" can be dropped. The remedy is to re-check the physical modifier state after every handled event and poll while a session is open, so a lost release still commits.
 - **A quick tap must switch without showing UI.** The panel appears after a 100 ms delay measured from the physical key press; releasing earlier focuses the target directly.
 - **Carbon hotkeys do not auto-repeat.** Holding Tab is implemented with a timer using the user's `InitialKeyRepeat` and `KeyRepeat` defaults.
 - **Taps get disabled** by timeouts, sleep, display sleep and screen lock; they are re-enabled on those events.
@@ -33,13 +31,13 @@ Hard-won details:
 
 ## 3. Finding windows
 
-There is no public API that lists all windows with titles and lets you act on them. AltTab merges two sources.
+There is no public API that lists all windows with titles and lets you act on them. Two sources have to be merged.
 
 **Accessibility (semantic).** Per app: `AXUIElementCreateApplication(pid)`, then `kAXWindowsAttribute`; per window: role, subrole, title, minimised, size. The private `_AXUIElementGetWindow` maps an AX element to its `CGWindowID`, which is the stable identity. `kAXWindows` only returns windows on the current Space (including minimised ones and those of hidden apps).
 
 **WindowServer (physical).** Private SkyLight calls list window ids across all Spaces (`CGSCopyWindowsWithOptionsAndTags`), batch-query pid, level, bounds, alpha and tags (`SLSWindowQueryWindows`), and stream lifecycle events (`SLSRegisterConnectionNotifyProc`). Minimised and full-screen state come from tag bits here. This plane is what makes other-Space windows visible.
 
-Bridging the two for other-Space windows has no API: AltTab takes the app's focused and main window (not Space-restricted), elements delivered by AX notifications, and finally brute-forces AX element ids with `_AXUIElementCreateWithRemoteToken` under a time budget.
+Bridging the two for other-Space windows has no API. What works is to take the app's focused and main window (not Space-restricted), elements delivered by AX notifications, and finally to brute-force AX element ids with `_AXUIElementCreateWithRemoteToken` under a time budget.
 
 **Which elements are real windows.** Role `AXWindow` with subrole `AXStandardWindow`; dialogs only when titled; reject floating and system-dialog subroles, child windows, and anything under about 100×50 pt. Only apps with regular activation policy, watched for policy changes because some apps become regular after launch.
 
@@ -60,7 +58,7 @@ Bridging the two for other-Space windows has no API: AltTab takes the app's focu
 
 - Each window carries a "focused at" stamp; order is derived by sorting. Windows never focused sort last, seeded once from on-screen z-order.
 - Stamps are written only when something authoritative names the window: the app's own AX focused/main-window notification (debounced, because "raise all windows" produces bursts), a cross-app click, or one bounded read of the app's focused window after an app activation.
-- WindowServer focus and order events are not treated as user intent, and AltTab's own switch does not write the order: it waits for the system to report the result, so a failed focus leaves the order untouched.
+- WindowServer focus and order events are not treated as user intent, and the switcher's own switch does not write the order: it waits for the system to report the result, so a failed focus leaves the order untouched.
 
 ## 5. Focusing the chosen window
 

@@ -10,7 +10,7 @@
 - Does every system prompt name AraUtils? Is any prompt hidden behind another window?
 
 **The user's real Mac**
-- Other utilities on the same shortcut (AltTab, Raycast, window managers): who wins, and does the user find out?
+- Other utilities on the same shortcut (other switchers, Raycast, window managers): who wins, and does the user find out?
 - An older copy of AraUtils still running; the app moved or rebuilt while running.
 - One display and several, a display unplugged while the switcher is open, the notch, Stage Manager.
 

@@ -15,7 +15,7 @@ rules:
   specs:
     - Describe observable behaviour only; scenarios must be checkable by a unit test, a snapshot or a stated live check
   design:
-    - Record which decisions were informed by AltTab's behaviour without copying its GPL code
+    - Record which decisions were informed by how other apps behave, without copying GPL code
   tasks:
     - Every task group that adds a surface includes its snapshot fixtures
     - The last group is the qa-review skill's review, recorded in qa.md
