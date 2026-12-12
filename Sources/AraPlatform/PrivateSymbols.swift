@@ -1,7 +1,7 @@
 import ApplicationServices
 import Darwin
 
-/// The only place arautils touches undocumented macOS functions.
+/// The only place AraUtils touches undocumented macOS functions.
 ///
 /// Each symbol is looked up at run time and exposed as an optional, so a symbol that disappears
 /// in a future macOS disables one capability instead of preventing launch. Callers must handle nil.

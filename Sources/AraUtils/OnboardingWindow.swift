@@ -3,7 +3,7 @@ import AraDesign
 import AraPlatform
 import SwiftUI
 
-/// Explains the permissions arautils needs and shows their live status.
+/// Explains the permissions AraUtils needs and shows their live status.
 @MainActor
 final class OnboardingWindowController {
     private let window: NSWindow
@@ -13,14 +13,17 @@ final class OnboardingWindowController {
         host.sizingOptions = [.preferredContentSize]
         window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable]
-        window.title = "arautils"
+        window.title = "AraUtils"
         window.isReleasedWhenClosed = false
+        window.collectionBehavior = .moveToActiveSpace
         window.center()
     }
 
     func show() {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        // Activation is only a request, which macOS may decline; the window must come forward anyway.
+        window.orderFrontRegardless()
     }
 }
 
@@ -31,9 +34,10 @@ private struct OnboardingView: View {
     var body: some View {
         OnboardingContent(
             accessibilityGranted: permissions.accessibilityGranted,
+            showsAccessibilityHelp: askedSystem,
             screenRecordingGranted: permissions.screenRecordingGranted,
             requestAccessibility: {
-                // The first request makes macOS add arautils to the Accessibility list and offer
+                // The first request makes macOS add AraUtils to the Accessibility list and offer
                 // to open System Settings; after that, go straight to the pane.
                 if askedSystem {
                     permissions.openAccessibilitySettings()
@@ -50,6 +54,8 @@ private struct OnboardingView: View {
 /// The onboarding layout as a function of permission state, so it can be rendered in snapshots.
 struct OnboardingContent: View {
     let accessibilityGranted: Bool
+    /// After the user has been to System Settings and the permission still does not apply.
+    var showsAccessibilityHelp = false
     let screenRecordingGranted: Bool
     let requestAccessibility: () -> Void
     let requestScreenRecording: () -> Void
@@ -61,9 +67,11 @@ struct OnboardingContent: View {
                     .resizable()
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                    Text("Set up arautils")
+                    Text(accessibilityGranted ? "AraUtils is ready" : "Window switching is off")
                         .font(.system(size: 22, weight: .bold))
-                    Text("arautils needs your permission to see and switch between windows.")
+                    Text(accessibilityGranted
+                        ? "Hold ⌥ and press ⇥ to switch windows."
+                        : "AraUtils needs your permission to see and switch between windows. It turns on as soon as you allow Accessibility.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -72,7 +80,10 @@ struct OnboardingContent: View {
             VStack(spacing: Tokens.Space.sm) {
                 PermissionRow(
                     title: "Accessibility",
-                    reason: "Lets arautils list your open windows and bring the one you choose to the front.",
+                    reason: "Lets AraUtils list your open windows and bring the one you choose to the front.",
+                    note: showsAccessibilityHelp
+                        ? "Already switched on there? Select AraUtils, remove it with −, then allow it again."
+                        : nil,
                     granted: accessibilityGranted,
                     isPrimary: true,
                     action: requestAccessibility
@@ -81,16 +92,11 @@ struct OnboardingContent: View {
                     title: "Screen Recording",
                     tag: "Optional",
                     reason: "Shows a picture of each window in the switcher. Without it you'll see app icons.",
-                    note: "Pictures appear the next time arautils starts after you allow this.",
+                    note: "Pictures appear the next time AraUtils starts after you allow this.",
                     granted: screenRecordingGranted,
                     isPrimary: false,
                     action: requestScreenRecording
                 )
-            }
-
-            if accessibilityGranted {
-                Label("You're set. Hold ⌥ and press ⇥ to switch windows.", systemImage: "keyboard")
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(Tokens.Space.xl)

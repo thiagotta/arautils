@@ -87,7 +87,7 @@ The panel SHALL use an opaque background when Reduce Transparency is on and a th
 - **THEN** the panel background is opaque
 
 ### Requirement: Selection is announced to assistive technology
-Because the panel never takes keyboard focus, arautils SHALL announce the selected window (app name, title, state, and position in the list) to assistive technology when the panel appears and whenever the selection changes.
+Because the panel never takes keyboard focus, AraUtils SHALL announce the selected window (app name, title, state, and position in the list) to assistive technology when the panel appears and whenever the selection changes.
 
 #### Scenario: VoiceOver running
 - **WHEN** VoiceOver is on and the selection moves to the Notes window "Shopping" at position 2 of 5

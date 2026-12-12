@@ -2,22 +2,22 @@
 
 ## Purpose
 
-Defines which macOS privacy permissions arautils needs, how it explains and requests them, and how it behaves before and after they are granted or revoked.
+Defines which macOS privacy permissions AraUtils needs, how it explains and requests them, and how it behaves before and after they are granted or revoked.
 
 ## Requirements
 
 ### Requirement: Accessibility is required for the switcher
-The window switcher SHALL be inactive until the Accessibility permission is granted, and arautils SHALL NOT register the switcher shortcuts while it is inactive.
+The window switcher SHALL be inactive until the Accessibility permission is granted, and AraUtils SHALL NOT register the switcher shortcuts while it is inactive.
 
 #### Scenario: Shortcut without permission
 - **WHEN** Accessibility is not granted and the user presses ⌥⇥
 - **THEN** the key is delivered to the frontmost app and no switcher appears
 
 ### Requirement: Onboarding explains before asking
-When a required permission is missing at launch, arautils SHALL show an onboarding window that names the permission, explains in plain words what it enables, and offers one button that opens the matching System Settings pane.
+When a required permission is missing at launch, AraUtils SHALL show an onboarding window that names the permission, explains in plain words what it enables, and offers one button that opens the matching System Settings pane.
 
 #### Scenario: First launch
-- **WHEN** arautils launches without Accessibility
+- **WHEN** AraUtils launches without Accessibility
 - **THEN** the onboarding window appears with an Accessibility row marked as not granted and a button to open System Settings
 
 #### Scenario: Open settings
@@ -25,17 +25,17 @@ When a required permission is missing at launch, arautils SHALL show an onboardi
 - **THEN** System Settings opens at Privacy & Security › Accessibility
 
 ### Requirement: Grants take effect without a restart
-arautils SHALL detect a permission being granted while it is running, update the onboarding window, and activate the dependent features without requiring a relaunch.
+AraUtils SHALL detect a permission being granted while it is running, update the onboarding window, and activate the dependent features without requiring a relaunch.
 
 #### Scenario: Grant while onboarding is open
-- **WHEN** the user enables arautils under Accessibility in System Settings
+- **WHEN** the user enables AraUtils under Accessibility in System Settings
 - **THEN** within two seconds the row shows as granted and the switcher shortcuts become active
 
 ### Requirement: Revocation degrades safely
-If Accessibility is revoked while arautils is running, arautils SHALL release the switcher shortcuts, close any open switcher, and report the missing permission in its menu.
+If Accessibility is revoked while AraUtils is running, AraUtils SHALL release the switcher shortcuts, close any open switcher, and report the missing permission in its menu.
 
 #### Scenario: Revoke while running
-- **WHEN** the user disables arautils under Accessibility
+- **WHEN** the user disables AraUtils under Accessibility
 - **THEN** ⌥⇥ is delivered to the frontmost app again
 - **AND** the menu shows the missing-permission status line
 
@@ -47,7 +47,7 @@ The menu SHALL offer Permissions…, which opens the onboarding window showing c
 - **THEN** the onboarding window opens showing the current state of each permission
 
 ### Requirement: Screen Recording is optional
-arautils SHALL treat Screen Recording as optional: the switcher SHALL work fully without it, showing app icons in place of thumbnails, and onboarding SHALL present it as optional with a plain explanation of what it adds.
+AraUtils SHALL treat Screen Recording as optional: the switcher SHALL work fully without it, showing app icons in place of thumbnails, and onboarding SHALL present it as optional with a plain explanation of what it adds.
 
 #### Scenario: Declined
 - **WHEN** the user grants Accessibility but not Screen Recording
@@ -58,11 +58,11 @@ arautils SHALL treat Screen Recording as optional: the switcher SHALL work fully
 - **THEN** it shows a Screen Recording row marked as optional, explaining that it enables window previews, with a button that leads to the matching System Settings pane
 
 ### Requirement: Screen Recording takes effect at the next start
-Because macOS applies Screen Recording to an app when it starts, arautils SHALL say so next to the permission and SHALL begin capturing thumbnails the next time it starts after the permission is granted.
+Because macOS applies Screen Recording to an app when it starts, AraUtils SHALL say so next to the permission and SHALL begin capturing thumbnails the next time it starts after the permission is granted.
 
 #### Scenario: Granted while running
-- **WHEN** the user enables Screen Recording for arautils while it is running
-- **THEN** the row explains that previews appear after arautils restarts
+- **WHEN** the user enables Screen Recording for AraUtils while it is running
+- **THEN** the row explains that previews appear after AraUtils restarts
 - **AND** thumbnails are captured after the next launch
 
 ### Requirement: One permission identity for every build
@@ -78,19 +78,52 @@ Debug and release builds SHALL present the same identity to macOS (bundle identi
 
 #### Scenario: Started outside the bundle
 - **WHEN** the executable is started directly instead of as the built app
-- **THEN** it explains how to start arautils and exits without asking for any permission
+- **THEN** it explains how to start AraUtils and exits without asking for any permission
 
-### Requirement: Permission requests name arautils
-arautils SHALL request permissions only while it is the process macOS holds responsible for itself, so that prompts and grants name arautils and never the app that started it.
+### Requirement: Permission requests name AraUtils
+AraUtils SHALL request permissions only while it is the process macOS holds responsible for itself, so that prompts and grants name AraUtils and never the app that started it.
 
 #### Scenario: Started from another app's shell
 - **WHEN** the app's executable is started directly from a shell inside another app
-- **THEN** arautils starts itself through Launch Services and the first process exits without asking for a permission
+- **THEN** AraUtils starts itself through Launch Services and the first process exits without asking for a permission
 
 #### Scenario: Already running
-- **WHEN** the executable is started directly while arautils is running
+- **WHEN** the executable is started directly while AraUtils is running
 - **THEN** the running copy is kept and no second copy remains
 
 #### Scenario: Responsibility unknown
 - **WHEN** macOS does not say which process is responsible
-- **THEN** arautils starts normally
+- **THEN** AraUtils starts normally
+
+### Requirement: A missing permission is announced
+When AraUtils is opened without Accessibility, it SHALL show the setup window in front of other windows on the current Space, with a heading saying that window switching is off.
+
+#### Scenario: Opened without Accessibility
+- **WHEN** the user opens AraUtils and Accessibility is not granted
+- **THEN** the setup window is the frontmost ordinary window, and its heading reads "Window switching is off"
+
+#### Scenario: Granted while the window is open
+- **WHEN** Accessibility is granted while the setup window is open
+- **THEN** the heading changes to "AraUtils is ready" and the window names the shortcut
+
+#### Scenario: Revoked while running
+- **WHEN** Accessibility is revoked while AraUtils is running
+- **THEN** the menu bar icon and menu show that the switcher is off, and no window opens by itself
+
+### Requirement: System prompts stay visible
+AraUtils SHALL NOT open System Settings or any window of its own over a permission prompt it has just asked macOS to show.
+
+#### Scenario: First request for Screen Recording
+- **WHEN** the user first clicks the Screen Recording button
+- **THEN** only the system prompt appears, naming AraUtils
+
+#### Scenario: Later requests
+- **WHEN** the user clicks the button again
+- **THEN** System Settings opens at the Screen Recording pane
+
+### Requirement: Stale grants are explained
+If Accessibility is still not granted after the user has used its button, the row SHALL say how to replace an entry that looks switched on but does not apply.
+
+#### Scenario: Entry from an earlier signature
+- **WHEN** System Settings shows AraUtils switched on but macOS does not grant the permission
+- **THEN** the row tells the user to remove the entry and allow it again

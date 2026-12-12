@@ -7,7 +7,7 @@ Defines which windows the switcher knows about, what state it tracks for each, h
 ## Requirements
 
 ### Requirement: Lists user-facing windows of regular apps
-The catalog SHALL contain the standard windows and titled dialogs of apps that appear in the Dock, on the current Space, and SHALL exclude panels, palettes, system dialogs, windows smaller than 100×50 points, and arautils' own windows.
+The catalog SHALL contain the standard windows and titled dialogs of apps that appear in the Dock, on the current Space, and SHALL exclude panels, palettes, system dialogs, windows smaller than 100×50 points, and AraUtils' own windows.
 
 #### Scenario: Standard window
 - **WHEN** an app with a Dock icon has a standard document window open
@@ -59,7 +59,7 @@ If an app fails to answer a query about its windows, the catalog SHALL keep the 
 - **THEN** its previously known windows remain in the catalog
 
 ### Requirement: Most-recently-used order
-The catalog SHALL order windows by how recently the user focused them, most recent first, and SHALL know whether the first window currently has keyboard focus. Windows the user has not focused since arautils started SHALL follow, in front-to-back screen order as seen when first discovered.
+The catalog SHALL order windows by how recently the user focused them, most recent first, and SHALL know whether the first window currently has keyboard focus. Windows the user has not focused since AraUtils started SHALL follow, in front-to-back screen order as seen when first discovered.
 
 #### Scenario: Focus moves a window to the front
 - **WHEN** the user focuses window B while the order is A, B, C
@@ -70,7 +70,7 @@ The catalog SHALL order windows by how recently the user focused them, most rece
 - **THEN** the order is B, C
 
 #### Scenario: Never-focused windows
-- **WHEN** arautils starts with windows X in front of Y on screen and the user has focused neither
+- **WHEN** AraUtils starts with windows X in front of Y on screen and the user has focused neither
 - **THEN** X is ordered before Y
 
 #### Scenario: Focus leaves the listed windows

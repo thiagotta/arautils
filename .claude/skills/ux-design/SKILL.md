@@ -1,11 +1,11 @@
 ---
 name: ux-design
-description: UX and visual design gatekeeper for arautils, a native macOS 26 utility app. Use this skill BEFORE implementing any user-facing feature (to produce a modern design brief), whenever an OpenSpec change is proposed or updated (to review the plan for usability and UX flow), and AFTER a feature is built (to capture and review the real screens). Trigger for any new or changed panel, window, menu, settings pane, onboarding or permission prompt, keyboard flow, animation or user-visible copy; for openspec propose/apply/archive on anything a user sees or touches; and for requests like "how should this look", "review the UX", "does this look right", "polish this" — even when the user never says "UX" or "design".
+description: UX and visual design gatekeeper for AraUtils, a native macOS 26 utility app. Use this skill BEFORE implementing any user-facing feature (to produce a modern design brief), whenever an OpenSpec change is proposed or updated (to review the plan for usability and UX flow), and AFTER a feature is built (to capture and review the real screens). Trigger for any new or changed panel, window, menu, settings pane, onboarding or permission prompt, keyboard flow, animation or user-visible copy; for openspec propose/apply/archive on anything a user sees or touches; and for requests like "how should this look", "review the UX", "does this look right", "polish this" — even when the user never says "UX" or "design".
 ---
 
-# UX design for arautils
+# UX design for AraUtils
 
-arautils is a set of keyboard-driven macOS utilities (window switcher first, screenshot tools later). Utilities like these are used hundreds of times a day and live in muscle memory, so the bar is different from a typical app: **speed, predictability and calm matter more than decoration**. A switcher that is beautiful but appears 80 ms late, or moves a tile the user was aiming for, is a bad design.
+AraUtils is a set of keyboard-driven macOS utilities (window switcher first, screenshot tools later). Utilities like these are used hundreds of times a day and live in muscle memory, so the bar is different from a typical app: **speed, predictability and calm matter more than decoration**. A switcher that is beautiful but appears 80 ms late, or moves a tile the user was aiming for, is a bad design.
 
 This skill is a gate with three checkpoints tied to the OpenSpec lifecycle. Each produces a short written artifact in the change folder so decisions are reviewable later.
 

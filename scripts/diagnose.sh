@@ -1,6 +1,6 @@
 #!/bin/bash
 # Reports what the built app can do on this machine. Goes through Launch Services so the
-# permissions shown are arautils' own, not those of the app this shell runs in.
+# permissions shown are AraUtils' own, not those of the app this shell runs in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

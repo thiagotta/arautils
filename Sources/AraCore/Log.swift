@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Unified logging for arautils. View with:
+/// Unified logging for AraUtils. View with:
 /// `log stream --level debug --predicate 'subsystem == "app.arautils"'`
 public enum Log {
     public static let subsystem = "app.arautils"

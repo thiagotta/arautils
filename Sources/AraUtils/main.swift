@@ -11,9 +11,9 @@ if arguments.contains("--diagnose") {
 }
 
 // Run outside its bundle (`swift run`), the app has a different identity: macOS would ask for
-// permissions on behalf of the terminal, or of this one binary, instead of arautils.
+// permissions on behalf of the terminal, or of this one binary, instead of AraUtils.
 guard Bundle.main.bundleIdentifier == "app.arautils.AraUtils" else {
-    FileHandle.standardError.write(Data("Start arautils with scripts/run.sh [debug] so it keeps its permissions.\n".utf8))
+    FileHandle.standardError.write(Data("Start AraUtils with scripts/run.sh [debug] so it keeps its permissions.\n".utf8))
     exit(2)
 }
 

@@ -49,7 +49,7 @@ Captures SHALL run only while the switcher panel is visible, no more than two at
 
 #### Scenario: Switcher not in use
 - **WHEN** the switcher panel is not visible
-- **THEN** arautils captures nothing and the system's screen-recording indicator stays off
+- **THEN** AraUtils captures nothing and the system's screen-recording indicator stays off
 
 #### Scenario: Quick tap
 - **WHEN** the user switches with a quick tap that never shows the panel
@@ -60,7 +60,7 @@ Captures SHALL run only while the switcher panel is visible, no more than two at
 - **THEN** its cached thumbnail is released
 
 ### Requirement: Nothing is captured without permission
-Without Screen Recording permission arautils SHALL NOT attempt any capture and SHALL NOT trigger the system's permission prompt on its own.
+Without Screen Recording permission AraUtils SHALL NOT attempt any capture and SHALL NOT trigger the system's permission prompt on its own.
 
 #### Scenario: Permission not granted
 - **WHEN** the switcher is shown without Screen Recording permission

@@ -43,7 +43,7 @@ Committing to the window that already has focus SHALL leave focus and window ord
 - **THEN** nothing visibly changes
 
 ### Requirement: An unresponsive app is still brought forward
-If the chosen window's app does not answer, arautils SHALL still bring the app and window to the front and SHALL NOT block further switching.
+If the chosen window's app does not answer, AraUtils SHALL still bring the app and window to the front and SHALL NOT block further switching.
 
 #### Scenario: Hung app
 - **WHEN** the user commits to a window of an unresponsive app

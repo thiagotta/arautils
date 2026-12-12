@@ -1,13 +1,32 @@
 import AppKit
 import AraPlatform
 
+/// How the menu bar icon shows whether the switcher is on.
+enum MenuBarIcon {
+    static func symbol(switcherRunning: Bool) -> String {
+        switcherRunning ? "rectangle.on.rectangle" : "rectangle.on.rectangle.slash"
+    }
+
+    static func description(switcherRunning: Bool) -> String {
+        switcherRunning ? "AraUtils" : "AraUtils: window switching is off"
+    }
+
+    static func image(switcherRunning: Bool) -> NSImage? {
+        let image = NSImage(
+            systemSymbolName: symbol(switcherRunning: switcherRunning),
+            accessibilityDescription: description(switcherRunning: switcherRunning)
+        )
+        image?.isTemplate = true
+        return image
+    }
+}
+
 /// The menu bar item and its menu.
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let permissions: Permissions
     private let showPermissions: () -> Void
-    private var switcherRunning = false
 
     init(permissions: Permissions, showPermissions: @escaping () -> Void) {
         self.permissions = permissions
@@ -15,10 +34,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
 
-        let image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "arautils")
-        image?.isTemplate = true
-        statusItem.button?.image = image
-        statusItem.button?.toolTip = "arautils"
+        update(switcherRunning: false)
 
         let menu = NSMenu()
         menu.delegate = self
@@ -26,7 +42,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func update(switcherRunning: Bool) {
-        self.switcherRunning = switcherRunning
+        statusItem.button?.image = MenuBarIcon.image(switcherRunning: switcherRunning)
+        statusItem.button?.toolTip = MenuBarIcon.description(switcherRunning: switcherRunning)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -41,9 +58,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(item("Permissions…", #selector(openPermissions)))
-        menu.addItem(item("About arautils", #selector(openAbout)))
+        menu.addItem(item("About AraUtils", #selector(openAbout)))
         menu.addItem(.separator())
-        menu.addItem(item("Quit arautils", #selector(quit), key: "q"))
+        menu.addItem(item("Quit AraUtils", #selector(quit), key: "q"))
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -57,7 +74,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openAbout() {
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "arautils",
+            .applicationName: "AraUtils",
             .credits: NSAttributedString(
                 string: "Small, fast utilities for macOS.",
                 attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]

@@ -52,21 +52,56 @@ enum SnapshotRunner {
         }
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
-            let states = [("needed", false, false), ("granted", true, false), ("all-granted", true, true)]
-            for (name, accessibility, recording) in states {
+            let states = [
+                ("needed", false, false, false), ("needed-help", false, false, true), ("granted", true, false, false),
+                ("all-granted", true, true, false),
+            ]
+            for (name, accessibility, recording, help) in states {
                 let url = directory.appendingPathComponent("onboarding-\(name)-\(suffix).png")
-                if renderOnboarding(accessibility: accessibility, recording: recording, appearance: appearance, to: url) {
+                if renderOnboarding(accessibility: accessibility, recording: recording, help: help, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
             }
         }
-        return written == cases.count * 2 + 6 ? 0 : 1
+        for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { continue }
+            let url = directory.appendingPathComponent("menubar-off-on-\(suffix).png")
+            if renderMenuBarIcons(appearance: appearance, to: url) {
+                print(url.path)
+                written += 1
+            }
+        }
+        return written == cases.count * 2 + 10 ? 0 : 1
     }
 
-    private static func renderOnboarding(accessibility: Bool, recording: Bool, appearance: NSAppearance, to url: URL) -> Bool {
+    /// The off icon, then the on icon, at menu bar size.
+    private static func renderMenuBarIcons(appearance: NSAppearance, to url: URL) -> Bool {
+        let host = WindowBackgroundView(frame: NSRect(x: 0, y: 0, width: 88, height: 24))
+        for (index, running) in [false, true].enumerated() {
+            let icon = NSImageView(frame: NSRect(x: 10 + index * 36, y: 0, width: 32, height: 24))
+            icon.image = MenuBarIcon.image(switcherRunning: running)
+            icon.contentTintColor = .labelColor
+            host.addSubview(icon)
+        }
+        return write(host, appearance: appearance, to: url)
+    }
+
+    private static func write(_ host: NSView, appearance: NSAppearance, to url: URL) -> Bool {
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: url)) != nil
+    }
+
+    private static func renderOnboarding(accessibility: Bool, recording: Bool, help: Bool, appearance: NSAppearance, to url: URL) -> Bool {
         let hosted = NSHostingView(rootView: OnboardingContent(
-            accessibilityGranted: accessibility, screenRecordingGranted: recording,
+            accessibilityGranted: accessibility, showsAccessibilityHelp: help, screenRecordingGranted: recording,
             requestAccessibility: {}, requestScreenRecording: {}
         ))
         let frame = NSRect(origin: .zero, size: hosted.fittingSize)
@@ -134,9 +169,9 @@ private final class BackdropView: NSView {
 @MainActor
 enum Diagnostics {
     static func run() -> Int32 {
-        print("arautils diagnostics")
+        print("AraUtils diagnostics")
         if !LaunchIdentity.isOwn {
-            print("  ! Started from another app's shell: the permissions below are that app's, not arautils'.")
+            print("  ! Started from another app's shell: the permissions below are that app's, not AraUtils'.")
             print("    Use scripts/diagnose.sh instead.")
         }
         print("  Accessibility granted: \(AXIsProcessTrusted())")

@@ -1,6 +1,6 @@
 # Architecture
 
-arautils is one menu-bar app that hosts several utilities. The window switcher is the first; screenshot tools come later. Target: macOS 26, Apple Silicon, Swift 6 language mode, Swift Package Manager only (builds with the Command Line Tools; Xcode is not required).
+AraUtils is one menu-bar app that hosts several utilities. The window switcher is the first; screenshot tools come later. Target: macOS 26, Apple Silicon, Swift 6 language mode, Swift Package Manager only (builds with the Command Line Tools; Xcode is not required).
 
 ## Principles
 

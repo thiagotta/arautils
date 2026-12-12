@@ -1,4 +1,4 @@
-# arautils
+# AraUtils
 
 Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an AltTab-style window switcher. See README.md, docs/architecture.md and docs/roadmap.md.
 
@@ -6,7 +6,7 @@ Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an
 
 - `scripts/test.sh` — unit tests (Swift Testing; plain `swift test` fails without Xcode because of search paths).
 - `scripts/build-app.sh [release|debug]` — builds and signs `build/AraUtils.app`. `scripts/run.sh [release|debug]` also relaunches it.
-- `scripts/diagnose.sh` — reports arautils' own permissions and which private symbols resolve.
+- `scripts/diagnose.sh` — reports AraUtils' own permissions and which private symbols resolve.
 - `scripts/ux-snapshots.sh` — renders every surface from fixtures to `.build/ux-snapshots/*.png`.
 - `openspec validate <change> --strict` — validate a change.
 

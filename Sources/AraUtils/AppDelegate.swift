@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if anotherInstanceIsRunning() {
-            Log.app.notice("Another copy of arautils is already running; quitting this one")
+            Log.app.notice("Another copy of AraUtils is already running; quitting this one")
             NSApp.terminate(nil)
             return
         }
@@ -34,6 +34,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// The app was opened while already running. It has no Dock icon or main window, so without an
+    /// answer here it would look as if nothing happened.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        permissions.refresh()
+        showOnboarding()
+        return false
+    }
 
     private func accessibilityChanged(_ granted: Bool) {
         if granted {

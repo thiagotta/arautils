@@ -25,7 +25,7 @@ public enum LaunchIdentity {
             open.waitUntilExit()
             return open.terminationStatus
         } catch {
-            FileHandle.standardError.write(Data("Could not start arautils: \(error.localizedDescription)\n".utf8))
+            FileHandle.standardError.write(Data("Could not start AraUtils: \(error.localizedDescription)\n".utf8))
             return 1
         }
     }

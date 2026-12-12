@@ -4,7 +4,7 @@ import Foundation
 ///
 /// macOS stores "Delay until repeat" and "Key repeat rate" in the global defaults `InitialKeyRepeat`
 /// and `KeyRepeat`, both counted in sixtieths of a second. Global shortcuts do not repeat on
-/// their own, so arautils reproduces the behaviour from these values.
+/// their own, so AraUtils reproduces the behaviour from these values.
 public struct KeyRepeatTiming: Equatable, Sendable {
     /// What macOS uses when the user has never moved the sliders.
     public static let defaultInitialTicks = 25

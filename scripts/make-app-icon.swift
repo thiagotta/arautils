@@ -1,4 +1,4 @@
-// Draws the arautils app icon and writes Resources/AppIcon.icns.
+// Draws the AraUtils app icon and writes Resources/AppIcon.icns.
 // Usage: swift scripts/make-app-icon.swift
 import AppKit
 

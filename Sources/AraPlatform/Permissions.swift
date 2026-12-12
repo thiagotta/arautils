@@ -3,14 +3,14 @@ import ApplicationServices
 import AraCore
 import Combine
 
-/// The privacy permissions arautils depends on, kept current while the app runs.
+/// The privacy permissions AraUtils depends on, kept current while the app runs.
 @MainActor
 public final class Permissions: ObservableObject {
     /// Accessibility: required to list windows, focus them, and notice the hold key being released.
     @Published public private(set) var accessibilityGranted: Bool
 
     /// Screen Recording: optional, enables window thumbnails. macOS fixes the answer for the life
-    /// of the process, so this is what was true when arautils started.
+    /// of the process, so this is what was true when AraUtils started.
     public let screenRecordingGranted: Bool
     private var askedForScreenRecording = false
 
@@ -22,15 +22,15 @@ public final class Permissions: ObservableObject {
         screenRecordingGranted = CGPreflightScreenCaptureAccess()
     }
 
-    /// The first call shows the system's own prompt, which adds arautils to the Screen Recording
-    /// list; later calls open the pane. Never called unless the user asks.
+    /// The first call shows the system's own prompt, whose button leads to System Settings. macOS
+    /// adds the app to the Screen Recording list only through that prompt, so nothing may open on
+    /// top of it. Later calls open the pane. Never called unless the user asks.
     public func requestScreenRecording() {
         if askedForScreenRecording {
             openScreenRecordingSettings()
         } else {
             askedForScreenRecording = true
-            // Returns at once; when the system has already asked before, it shows nothing.
-            if !CGRequestScreenCaptureAccess() { openScreenRecordingSettings() }
+            _ = CGRequestScreenCaptureAccess()
         }
     }
 
@@ -67,7 +67,7 @@ public final class Permissions: ObservableObject {
         updatePolling()
     }
 
-    /// Shows the system's own prompt, which adds arautils to the Accessibility list.
+    /// Shows the system's own prompt, which adds AraUtils to the Accessibility list.
     public func requestAccessibility() {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)

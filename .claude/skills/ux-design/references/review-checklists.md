@@ -29,7 +29,7 @@ Use these as prompts for thinking, not as forms to fill in. Report only what you
 
 **Scope and settings**
 - Is each new preference justified by real differences between users? Could a better default remove it?
-- Does the change stay consistent with existing arautils surfaces and tokens? Does it add a token or pattern that should live in the design system?
+- Does the change stay consistent with existing AraUtils surfaces and tokens? Does it add a token or pattern that should live in the design system?
 
 **Accessibility and reach**
 - Are Reduce Motion, Reduce Transparency, Increase Contrast, VoiceOver labels and both appearances in the tasks?

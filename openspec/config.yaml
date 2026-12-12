@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  arautils is a native macOS 26 (Apple Silicon only) menu-bar utility app written in Swift 6 with
+  AraUtils is a native macOS 26 (Apple Silicon only) menu-bar utility app written in Swift 6 with
   Swift Package Manager; it builds with the Command Line Tools, without Xcode. MIT licensed.
   Architecture rules are in docs/architecture.md: pure *Core modules, system access behind protocols,
   private APIs only inside AraPlatform, no blocking IPC on the main thread.

@@ -128,7 +128,7 @@ public final class SwitcherPanelController: SwitcherPresenting {
         let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] _ in
             MainActor.assumeIsolated { self?.onClickOutside?() }
         }
-        // The global monitor does not see clicks on arautils' own windows.
+        // The global monitor does not see clicks on AraUtils' own windows.
         let ownWindows = NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
             let windowNumber = event.windowNumber
             MainActor.assumeIsolated {

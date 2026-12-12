@@ -1,6 +1,6 @@
 # How AltTab for macOS works
 
-A study of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-tab-macos) at release 11.11.0 (commit `9daadca`, December 2026), made by reading its source. AltTab is GPL-3.0; arautils is MIT, so this document records **mechanisms and macOS API behaviour** learned from it, and arautils implements them with its own code. Nothing here is copied from AltTab's source.
+A study of [lwouis/alt-tab-macos](https://github.com/lwouis/alt-tab-macos) at release 11.11.0 (commit `9daadca`, December 2026), made by reading its source. AltTab is GPL-3.0; AraUtils is MIT, so this document records **mechanisms and macOS API behaviour** learned from it, and AraUtils implements them with its own code. Nothing here is copied from AltTab's source.
 
 Measurements quoted are the AltTab authors' own, taken from their comments.
 
@@ -9,7 +9,7 @@ Measurements quoted are the AltTab authors' own, taken from their comments.
 - Menu-bar accessory app (`LSUIElement`), pure AppKit, not sandboxed (the private APIs and Accessibility rule out the App Store).
 - Launch is two-phase: everything up to a permission gate, then window discovery, panels and input once Accessibility is granted.
 - Decision logic lives in pure "kernels" (reducers, resolvers, layout) that are unit-tested; the AppKit and IPC shell around them is thin. This is the main thing worth borrowing.
-- State is mostly static singletons with thread ownership by convention. That would not pass Swift 6 strict concurrency and forces hand-written stub types in tests, so arautils uses injected protocols instead.
+- State is mostly static singletons with thread ownership by convention. That would not pass Swift 6 strict concurrency and forces hand-written stub types in tests, so AraUtils uses injected protocols instead.
 
 ## 2. Keyboard: summon, cycle, commit
 
@@ -108,7 +108,7 @@ Other actions: close presses the window's AX close button; minimise and full scr
 
 Triggers: up to nine shortcuts, trackpad swipes, ⌘⇥ takeover, menu bar, CLI. Per-shortcut filters: active app only, current Space, current screen, minimised/hidden/full-screen windows, windowless apps, one tile per app, tab handling, ordering. Appearance: thumbnails, app icons or titles styles; sizes; theme; which screen; a preview of the selected window. In-switcher actions: arrows, close, minimise, full screen, quit, hide, search by typing, hover and click, middle-click close, drag files onto a tile. Tile information: thumbnail, icon, title, Dock badge, Space number, state markers. Exceptions per app. System: login item, updates, settings import/export, localisation, VoiceOver labels.
 
-## What arautils does differently
+## What AraUtils does differently
 
 - macOS 26 and Apple Silicon only, so no compatibility branches and ScreenCaptureKit everywhere.
 - Swift 6 strict concurrency: a main-actor model, Sendable snapshots across threads, services injected behind protocols.

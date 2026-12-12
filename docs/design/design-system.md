@@ -1,4 +1,4 @@
-# arautils design system
+# AraUtils design system
 
 Single source of truth for visual tokens and reusable patterns. Code reads these values from `AraDesign.Tokens`; change both together. Maintained through the `ux-design` skill.
 
@@ -82,4 +82,4 @@ Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` 
 
 ### Menu bar item
 
-Template SF Symbol (`rectangle.on.rectangle`). Plain `NSMenu`: status lines when something needs attention, Permissions…, About arautils, Quit arautils (⌘Q).
+Template SF Symbol: `rectangle.on.rectangle`, or `rectangle.on.rectangle.slash` while the switcher is off. Plain `NSMenu`: status lines when something needs attention, Permissions…, About AraUtils, Quit AraUtils (⌘Q).

@@ -1,4 +1,4 @@
-# arautils
+# AraUtils
 
 Small, fast, native utilities for macOS, in one menu-bar app.
 
@@ -19,7 +19,7 @@ Requirements: macOS 26 on Apple Silicon. Built with Swift 6 and Swift Package Ma
 | Release ⌥ | Switch to the selected window |
 | Escape | Cancel |
 
-arautils needs the **Accessibility** permission to see and focus windows. It asks on first launch and starts working as soon as you allow it.
+AraUtils needs the **Accessibility** permission to see and focus windows. It asks on first launch and starts working as soon as you allow it.
 
 ## Build and run
 
@@ -50,11 +50,11 @@ log stream --level debug --predicate 'subsystem == "app.arautils"'
 
 ## Notes
 
-arautils uses a few undocumented macOS functions (to identify windows and to focus a specific window), so it is not sandboxed and cannot be distributed through the Mac App Store. They are isolated in `Sources/AraPlatform/PrivateSymbols.swift` and resolved at run time.
+AraUtils uses a few undocumented macOS functions (to identify windows and to focus a specific window), so it is not sandboxed and cannot be distributed through the Mac App Store. They are isolated in `Sources/AraPlatform/PrivateSymbols.swift` and resolved at run time.
 
 ## Acknowledgements
 
-The switcher's behaviour is modelled on [AltTab](https://github.com/lwouis/alt-tab-macos) (GPL-3.0). arautils shares no code with it; its source was studied to learn how macOS behaves. The technique for making a specific window key comes from [yabai](https://github.com/koekeishiya/yabai) (MIT).
+The switcher's behaviour is modelled on [AltTab](https://github.com/lwouis/alt-tab-macos) (GPL-3.0). AraUtils shares no code with it; its source was studied to learn how macOS behaves. The technique for making a specific window key comes from [yabai](https://github.com/koekeishiya/yabai) (MIT).
 
 ## Licence
 

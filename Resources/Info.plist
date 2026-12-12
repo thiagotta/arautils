@@ -13,9 +13,9 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>arautils</string>
+    <string>AraUtils</string>
     <key>CFBundleDisplayName</key>
-    <string>arautils</string>
+    <string>AraUtils</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

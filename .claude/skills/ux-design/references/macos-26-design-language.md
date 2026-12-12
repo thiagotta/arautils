@@ -1,6 +1,6 @@
 # macOS 26 design language for utility apps
 
-Guidance for arautils surfaces. Where this file names an API, confirm it in the installed SDK headers before relying on it (for example `grep -r NSGlassEffectView "$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers"`). The names here are pointers, not guarantees.
+Guidance for AraUtils surfaces. Where this file names an API, confirm it in the installed SDK headers before relying on it (for example `grep -r NSGlassEffectView "$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers"`). The names here are pointers, not guarantees.
 
 ## Contents
 
@@ -103,7 +103,7 @@ Check each of these; they are system settings users really enable.
 
 ### Permission prompt
 
-- Explain before the system dialog appears: what the permission is, the concrete benefit ("Accessibility lets arautils see and focus your windows"), and what works without it.
+- Explain before the system dialog appears: what the permission is, the concrete benefit ("Accessibility lets AraUtils see and focus your windows"), and what works without it.
 - One primary button that opens the exact System Settings pane; the window updates itself the moment permission is granted, with no restart where avoidable.
 - Never loop the prompt. If the user declines, degrade gracefully and leave a quiet way back in the menu.
 
