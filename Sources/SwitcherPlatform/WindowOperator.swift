@@ -29,7 +29,13 @@ public final class WindowOperator: WindowActing {
             toggleHidden(window, completion)
         case .quitApp:
             finish(action, window.pid, accepted: quit(window), completion)
+        case .close where NSApp.ownWindow(window) != nil:
+            // Not from under an open panel.
+            let isFree = NSApp.modalWindow == nil
+            if isFree { NSApp.ownWindow(window)?.close() }
+            finish(action, window.pid, accepted: isFree, completion)
         case .close, .minimize, .fullscreen:
+            // Windows of AraUtils have no element, and can do neither of the other two.
             guard let element = element(window.id).map(AXElement.init) else {
                 finish(action, window.pid, accepted: false, completion)
                 return
@@ -77,6 +83,11 @@ public final class WindowOperator: WindowActing {
         guard let application = NSRunningApplication(processIdentifier: window.pid),
               application.bundleIdentifier != "com.apple.finder"
         else { return false }
+        guard application != .current else {
+            // An app cannot end itself that way. Later, so that the switcher has finished.
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+            return true
+        }
         return application.terminate()
     }
 

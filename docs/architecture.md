@@ -66,6 +66,10 @@ The panel becomes the key window without activating AraUtils, so typing goes thr
 
 Tabs come from the browsers' scripting interfaces. `BrowserScripting` builds the Apple events itself and runs on one queue per browser, with a second of patience per answer. Safari's window ids are the WindowServer's; Chromium's windows are paired by position and title. macOS is asked for permission first without prompting; only a click on Allow… prompts. Tabs live in the coordinator's search state and go with it.
 
+## Own windows
+
+AraUtils is a menu bar app (`.accessory`) that becomes an ordinary one (`.regular`) while a settings, setup or About window is open. `AppWindows` keeps those windows in order of use and tells the catalog about them with facts from AppKit. They never go through Accessibility: asking about oneself from a background thread would run AppKit there. `WindowFocuser` and `WindowOperator` treat them apart for the same reason. The switcher panel cannot be hidden, as the app now can.
+
 ## Shortcuts of macOS
 
 macOS keeps ⌘⇥ for itself unless it is switched off, and it then stays off after the app that did it has ended. `ShortcutTakeover` therefore writes a mark to the preferences and tells `arautils-guard` before it switches anything off. The guard waits on a pipe that closes when AraUtils ends, even by force, and then switches the shortcuts on again. The mark covers the case that both are gone: the next launch cleans up. Nothing is taken over without a working guard.
@@ -84,7 +88,7 @@ macOS keeps ⌘⇥ for itself unless it is switched off, and it then stays off a
 
 - **Unit** (`swift test` via `scripts/test.sh`): all pure types, plus the coordinator against fakes. Each OpenSpec scenario that describes logic maps to at least one test.
 - **Snapshot gallery** (`scripts/ux-snapshots.sh`): renders every surface from fixtures to PNG for the `ux-design` skill's screen review. Needs no permissions.
-- **Live check** (`scripts/live-check.sh`): runs the real window adapters, with AraUtils' own permissions, on the windows of a small throwaway app. It also shows the panel with made-up windows and checks that a search takes the keyboard and gives it back. It does not cover real key presses, the pointer or browsers, and needs an unlocked screen.
+- **Live check** (`scripts/live-check.sh`): runs the real window adapters, with AraUtils' own permissions, on the windows of a small throwaway app. It also shows the panel with made-up windows and checks that a search takes the keyboard and gives it back. It does not cover real key presses, the pointer or browsers, and needs an unlocked screen. `live-check.sh settings` checks only AraUtils' own window: Dock, switcher, hiding, every page.
 - **Live**: the Accessibility, focus and capture adapters can only be verified in a running, permitted app. Each change's `ux-review.md` records what was verified live.
 
 ## Build and signing

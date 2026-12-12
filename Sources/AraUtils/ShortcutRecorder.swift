@@ -49,6 +49,8 @@ final class ShortcutRecorder: ObservableObject {
 
     /// Why no shortcut works at the moment, if that is so.
     var offReason: () -> String? = { nil }
+    /// Whether that is because Accessibility is not allowed.
+    var needsPermission: () -> Bool = { false }
 
     private let system: System
     private var monitor: Any?

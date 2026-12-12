@@ -16,5 +16,7 @@ cp "$iconset/icon_256x256.png" "$out/icon.png"
 
 for look in light dark; do
     cp "$shots/switcher-controls-spaces-five-$look.png" "$out/switcher-$look.png"
-    cp "$shots/settings-switcher-$look.png" "$out/settings-$look.png"
+    # The sidebar is glass, which only a window on screen has: `scripts/live-check.sh settings`.
+    live=".build/live-check/live-settings-windows-$look.png"
+    if [[ -f "$live" ]]; then sips -Z 1360 "$live" --out "$out/settings-$look.png" >/dev/null; else echo "Settings picture ($look) not refreshed"; fi
 done

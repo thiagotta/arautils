@@ -34,7 +34,9 @@ Click a window to switch to it, use the buttons on its tile, or middle-click to 
 
 ## Settings
 
-Open them from the menu bar icon, or by opening AraUtils again. They cover the shortcuts, which windows are listed, browser tabs, size and delay, exceptions for apps, and starting at login.
+Open them from the menu bar icon, or by opening AraUtils again. The sidebar has General, for starting at login and the menu bar icon, and four pages for the switcher: Shortcuts, Windows (which ones, their size and the delay), Search (browser tabs) and Exceptions (for single apps).
+
+While a window of AraUtils is open, AraUtils is in the Dock, and its window is listed in the switcher like any other. When you have allowed something in System Settings, the window comes back by itself.
 
 Two more shortcuts can be added: one for the windows of the active app and one for the windows on the screen you are working on. ⌘⇥ can be used as well: AraUtils then replaces the macOS app switcher while it runs, and gives it back when it ends, even after a crash.
 
@@ -42,4 +44,4 @@ Two more shortcuts can be added: one for the windows of the active app and one f
 
 - **Accessibility** (required): to see and focus windows. AraUtils asks on first launch and starts working as soon as you allow it.
 - **Screen Recording** (optional): to show pictures of the windows. Without it you see app icons. It takes effect when AraUtils restarts, which it offers to do.
-- **Automation** (optional, per browser): to find tabs and switch to them. Under Search in the settings you see which browsers are allowed. macOS can only ask while the browser is open.
+- **Automation** (optional, per browser): to find tabs and switch to them. On the Search page of the settings you see which browsers are allowed. macOS can only ask while the browser is open.

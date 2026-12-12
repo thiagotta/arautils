@@ -41,6 +41,9 @@ public final class AXWindowSource: CatalogProviding {
     private var elements: [WindowID: AXElement] = [:]
     private var elementOwner: [WindowID: pid_t] = [:]
     private var frontmostPID: pid_t?
+    private static let ownPID = ProcessInfo.processInfo.processIdentifier
+    private var ownWindows: [WindowFacts] = []
+    private var ownFocus: WindowID?
     private var tokens: [NSObjectProtocol] = []
     private var systemTokens: [(NotificationCenter, NSObjectProtocol)] = []
     /// When the Space layout now in the catalog was read.
@@ -88,6 +91,28 @@ public final class AXWindowSource: CatalogProviding {
         }
         lastRefresh = 0
         requestRefresh()
+    }
+
+    // MARK: Own windows
+
+    /// Lists the windows of this app, which AppKit knows. Asking Accessibility about oneself would
+    /// run AppKit off the main thread.
+    /// - Parameter windows: the one used last first.
+    public func setOwnWindows(_ windows: [WindowFacts], focused: WindowID?) {
+        let isNew = ownWindows.isEmpty && !windows.isEmpty
+        ownWindows = windows
+        ownFocus = focused
+        guard started else { return }
+        if isNew { onAppTracked?(.current) }
+        if applyOwnWindows() { onChange?() }
+    }
+
+    private func applyOwnWindows() -> Bool {
+        guard !ownWindows.isEmpty else { return catalog.apply(.appRemoved(pid: Self.ownPID)) }
+        var changed = catalog.apply(.appUpdated(Self.facts(for: .current)))
+        changed = catalog.apply(.appScanned(pid: Self.ownPID, .answered(ownWindows))) || changed
+        if let ownFocus, frontmostPID == Self.ownPID { changed = catalog.apply(.windowFocused(ownFocus)) || changed }
+        return changed
     }
 
     private func observeSystem() {
@@ -143,6 +168,8 @@ public final class AXWindowSource: CatalogProviding {
         }
         observeSystem()
         syncApps()
+        if !ownWindows.isEmpty { onAppTracked?(.current) }
+        _ = applyOwnWindows()
     }
 
     public func stop() {
@@ -168,11 +195,10 @@ public final class AXWindowSource: CatalogProviding {
 
     private func syncApps() {
         guard started else { return }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
         var alive = Set<pid_t>()
         for application in NSWorkspace.shared.runningApplications {
             let pid = application.processIdentifier
-            guard pid > 0, pid != ownPID, !application.isTerminated, application.activationPolicy == .regular else { continue }
+            guard pid > 0, pid != Self.ownPID, !application.isTerminated, application.activationPolicy == .regular else { continue }
             alive.insert(pid)
             if apps[pid] == nil { track(application) }
         }
@@ -204,13 +230,15 @@ public final class AXWindowSource: CatalogProviding {
         let pid = application.processIdentifier
         frontmostPID = pid
         // Until the newly active app names its focused window, no listed window has focus.
-        let changed = catalog.apply(.focusLeftCatalog)
+        var changed = catalog.apply(.focusLeftCatalog)
+        if pid == Self.ownPID { changed = applyOwnWindows() || changed }
         syncApps()
         scheduleScan(pid, after: 0)
         if changed { onChange?() }
     }
 
     private func appVisibilityChanged(_ application: NSRunningApplication) {
+        if application.processIdentifier == Self.ownPID, applyOwnWindows() { onChange?() }
         guard apps[application.processIdentifier] != nil else { return }
         if catalog.apply(.appUpdated(Self.facts(for: application))) { onChange?() }
         // Windows that were never seen before can only be told from closed ones once visible.

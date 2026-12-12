@@ -68,6 +68,8 @@ public final class SwitcherPanelController: SwitcherPresenting {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
+        // The settings can be hidden with the app; the switcher must still appear.
+        panel.canHide = false
         panel.animationBehavior = .none
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
@@ -80,6 +82,7 @@ public final class SwitcherPanelController: SwitcherPresenting {
         shield.backgroundColor = .clear
         shield.hasShadow = false
         shield.hidesOnDeactivate = false
+        shield.canHide = false
         shield.animationBehavior = .none
         shield.isReleasedWhenClosed = false
         shield.setAccessibilityElement(false)

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs AraUtils' real window code on the throwaway windows of a small test app, with AraUtils' own
-# permissions. Touches no other window and does not take focus. Needs Accessibility to be allowed.
-# The running copy of AraUtils is left alone.
+# permissions. Touches no other window. Needs Accessibility to be allowed.
+# The running copy of AraUtils is left alone. `live-check.sh settings` checks AraUtils' own window
+# only; it opens for a few seconds, and pictures of it are left in .build/live-check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,7 +28,7 @@ trap '[[ -s "$work/pid" ]] && kill "$(cat "$work/pid")" 2>/dev/null || true' EXI
 for _ in {1..50}; do [[ -s "$work/pid" ]] && break; sleep 0.1; done
 
 # Through Launch Services, so that AraUtils' own permissions apply.
-open -g -n -W --stdout "$PWD/$work/output.txt" --stderr "$PWD/$work/output.txt" build/AraUtils.app --args --live-check
+open -g -n -W --stdout "$PWD/$work/output.txt" --stderr "$PWD/$work/output.txt" build/AraUtils.app --args --live-check "$@"
 guard="$(sed -n 's/^guard //p' "$work/output.txt")"
 if [[ -n "$guard" ]]; then
     for _ in {1..20}; do kill -0 "$guard" 2>/dev/null || break; sleep 0.05; done

@@ -129,15 +129,28 @@ enum SnapshotRunner {
         func general(_ login: LoginItem = LoginItem(), icon: Bool = true) -> AnyView {
             let store = SettingsStore(defaults: nil)
             store.showsMenuBarIcon = icon
-            return AnyView(GeneralSettingsView(store: store, login: login, showPermissions: {}, quit: {}))
+            return page(.general, store, login: login)
+        }
+        func page(
+            _ category: SettingsCategory, _ store: SettingsStore, _ recorder: ShortcutRecorder = ShortcutRecorder(),
+            login: LoginItem = LoginItem(), browsers: BrowserAccess = BrowserAccess()
+        ) -> AnyView {
+            let navigation = SettingsNavigation()
+            navigation.category = category
+            // What the window has beside the sidebar and below the title bar.
+            return AnyView(
+                SettingsDetail(navigation: navigation, store: store, recorder: recorder, login: login, browsers: browsers)
+                    .frame(width: SettingsWindowController.size.width - SettingsWindowController.sidebarWidth, height: SettingsWindowController.size.height - 52)
+            )
         }
         func switcher(
-            _ recorder: ShortcutRecorder = ShortcutRecorder(), browsers: BrowserAccess = BrowserAccess(entries: allowedBrowsers), maximumHeight: CGFloat = 1200,
+            _ category: SettingsCategory = .shortcuts, _ recorder: ShortcutRecorder = ShortcutRecorder(),
+            browsers: BrowserAccess = BrowserAccess(entries: allowedBrowsers),
             _ change: (inout SwitcherSettings) -> Void = { _ in }
         ) -> AnyView {
             let store = SettingsStore(defaults: nil)
             change(&store.switcher)
-            return AnyView(SwitcherSettingsView(store: store, recorder: recorder, browsers: browsers, maximumHeight: maximumHeight))
+            return page(category, store, recorder, browsers: browsers)
         }
         // Offscreen there is no bundle with the guard in it.
         func withTakeover() -> ShortcutRecorder {
@@ -156,33 +169,45 @@ enum SnapshotRunner {
             ("general", general()),
             ("general-changed", general(LoginItem(state: .on), icon: false)),
             ("general-approval", general(LoginItem(state: .needsApproval))),
-            ("switcher", switcher()),
-            ("switcher-changed", switcher(withTakeover()) {
+            ("shortcuts", switcher()),
+            ("shortcuts-changed", switcher(.shortcuts, withTakeover()) {
                 $0.setShortcut(KeyCombo(keyCode: KeyCode.tab, modifiers: .command), for: .allWindows)
                 $0.setShortcut(KeyCombo(keyCode: 50, modifiers: .option), for: .activeApp)
-                $0.exceptions = [
-                    AppException(bundleID: "com.apple.finder", name: "Finder"),
-                    AppException(bundleID: "com.example.remote", name: "A Remote Desktop With a Long Name", treatment: .turnsShortcutsOff),
-                ]
+            }),
+            ("shortcuts-recording", switcher(.shortcuts, ShortcutRecorder(recording: .allWindows))),
+            ("shortcuts-recording-held", switcher(.shortcuts, ShortcutRecorder(recording: .allWindows, held: [.control, .option]))),
+            ("shortcuts-refused", switcher(.shortcuts, ShortcutRecorder(
+                recording: .allWindows, refusal: "Include ⌘, ⌥ or ⌃. The switcher stays open while you hold it."
+            ))),
+            ("shortcuts-refused-optional", switcher(.shortcuts, ShortcutRecorder(
+                recording: .activeApp, refusal: "⌥⇥ is already used for all windows."
+            ))),
+            ("shortcuts-conflict", switcher(.shortcuts, recorder(withSystemShortcut: KeyCode.tab)) { $0.setShortcut(controlTab, for: .allWindows) }),
+            ("shortcuts-contested", switcher(.shortcuts, recorder(withSystemShortcut: KeyCode.leftArrow)) { $0.setShortcut(controlTab, for: .allWindows) }),
+            ("shortcuts-off", switcher(.shortcuts, recorderWhileOff())),
+            ("shortcuts-no-permission", switcher(.shortcuts, recorderWhileOff(needsPermission: true))),
+            ("general-no-permission", switcher(.general, recorderWhileOff(needsPermission: true))),
+            ("windows", switcher(.windows)),
+            ("windows-changed", switcher(.windows) {
                 $0.size = .large
                 $0.showDelay = 0
                 $0.filter.showsMinimized = false
             }),
-            ("switcher-recording", switcher(ShortcutRecorder(recording: .allWindows))),
-            ("switcher-refused-optional", switcher(ShortcutRecorder(
-                recording: .activeApp, refusal: "⌥⇥ is already used for all windows."
-            ))),
-            ("switcher-recording-held", switcher(ShortcutRecorder(recording: .allWindows, held: [.control, .option]))),
-            ("switcher-refused", switcher(ShortcutRecorder(
-                recording: .allWindows, refusal: "Include ⌘, ⌥ or ⌃. The switcher stays open while you hold it."
-            ))),
-            ("switcher-conflict", switcher(recorder(withSystemShortcut: KeyCode.tab)) { $0.setShortcut(controlTab, for: .allWindows) }),
-            ("switcher-contested", switcher(recorder(withSystemShortcut: KeyCode.leftArrow)) { $0.setShortcut(controlTab, for: .allWindows) }),
-            ("switcher-off", switcher(recorderWhileOff())),
-            ("switcher-browsers", switcher(browsers: BrowserAccess(entries: browserStates))),
-            ("switcher-no-tabs", switcher { $0.findsTabs = false }),
-            ("switcher-no-browsers", switcher(browsers: BrowserAccess())),
-            ("switcher-small-display", switcher(maximumHeight: 420)),
+            ("windows-off", switcher(.windows, recorderWhileOff())),
+            ("search", switcher(.search)),
+            ("search-browsers", switcher(.search, browsers: BrowserAccess(entries: browserStates))),
+            ("search-off", switcher(.search) { $0.findsTabs = false }),
+            ("search-no-browsers", switcher(.search, browsers: BrowserAccess())),
+            ("exceptions", switcher(.exceptions)),
+            ("exceptions-some", switcher(.exceptions) {
+                $0.exceptions = [
+                    AppException(bundleID: "com.apple.finder", name: "Finder"),
+                    AppException(bundleID: "com.example.remote", name: "A Remote Desktop With a Long Name", treatment: .turnsShortcutsOff),
+                ]
+            }),
+            ("exceptions-many", switcher(.exceptions) {
+                $0.exceptions = (1...14).map { AppException(bundleID: "com.example.app\($0)", name: "App \($0)") }
+            }),
         ]
     }
 
@@ -197,16 +222,18 @@ enum SnapshotRunner {
         .init(bundleID: "com.apple.Safari", name: "Safari", permission: .allowed),
     ]
 
-    private static func recorderWhileOff() -> ShortcutRecorder {
+    private static func recorderWhileOff(needsPermission: Bool = false) -> ShortcutRecorder {
         let recorder = ShortcutRecorder()
-        recorder.offReason = { "⌥⇥ is not available. Choose another shortcut for all windows." }
+        recorder.offReason = { needsPermission ? "Accessibility is not allowed." : "⌥⇥ is not available. Choose another shortcut for all windows." }
+        recorder.needsPermission = { needsPermission }
         return recorder
     }
 
-    /// The whole window with its tabs, at each category.
+    /// The whole window at each page.
     private static func renderSettingsWindow(appearance: NSAppearance, suffix: String, in directory: URL) -> Int {
         let controller = SettingsWindowController(
-            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(entries: allowedBrowsers), showPermissions: {}
+            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(entries: allowedBrowsers),
+            windows: AppWindows(setInDock: { _ in }), showPermissions: {}
         )
         controller.window.appearance = appearance
         var written = 0

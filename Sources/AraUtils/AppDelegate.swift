@@ -13,9 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = SettingsStore(defaults: .standard)
     private let recorder = ShortcutRecorder()
     private let browsers = BrowserAccess()
+    private let windows = AppWindows()
     private var settingsWindow: SettingsWindowController?
     private var menuBar: MenuBarController?
     private var onboarding: OnboardingWindowController?
+    private var aboutPanel: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -25,13 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        NSApp.mainMenu = MainMenu.make(target: self, settings: #selector(openSettings))
+        NSApp.mainMenu = MainMenu.make(target: self, settings: #selector(openSettings), about: #selector(showAbout))
         menuBar = MenuBarController(
             permissions: permissions, status: status, settings: settings,
             search: { [weak self] in self?.switcher.search() },
             showSettings: { [weak self] in self?.showSettings() },
-            showPermissions: { [weak self] in self?.showOnboarding() }
+            showPermissions: { [weak self] in self?.showOnboarding() },
+            showAbout: { [weak self] in self?.showAbout() }
         )
+        windows.onChange = { [weak self] in
+            guard let self else { return }
+            self.switcher.setOwnWindows(self.windows)
+        }
         switcher.recoverShortcuts()
         connectSettings()
         permissions.startMonitoring()
@@ -89,10 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// The app was opened while already running. It has no Dock icon or main window, so without an
-    /// answer here it would look as if nothing happened.
+    /// The Dock icon was clicked, or the app opened while already running. Without an answer here it
+    /// would look as if nothing happened.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         permissions.refresh()
+        if windows.bringForward() { return false }
         if switcher.isRunning { showSettings() } else { showOnboarding() }
         return false
     }
@@ -141,8 +149,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, !self.switcher.isRunning else { return nil }
             return self.permissions.accessibilityGranted
                 ? "\(self.settings.switcher.shortcut.display) is not available. Choose another shortcut for all windows."
-                : "Accessibility is not allowed. See Permissions in the General tab."
+                : "Accessibility is not allowed."
         }
+        recorder.needsPermission = { [weak self] in self.map { !$0.permissions.accessibilityGranted } ?? false }
         recorder.use = { [weak self] shortcut, scope in self?.useShortcut(shortcut, for: scope) ?? false }
     }
 
@@ -171,25 +180,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showSettings(_ category: SettingsCategory? = nil) {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(store: settings, recorder: recorder, browsers: browsers) { [weak self] in self?.showOnboarding() }
+            settingsWindow = SettingsWindowController(store: settings, recorder: recorder, browsers: browsers, windows: windows) { [weak self] in self?.showOnboarding() }
         }
         // A shortcut that may not work is why the user is here, or should be.
         switcher.recheckShortcuts()
-        settingsWindow?.show(hasConflict ? .switcher : category)
+        // Someone who has the window open already stays on their page.
+        let isOpen = settingsWindow.map { windows.contains($0.window) } ?? false
+        settingsWindow?.show(hasConflict && !isOpen ? .shortcuts : category)
     }
 
     private func showOnboarding() {
         if onboarding == nil {
             onboarding = OnboardingWindowController(
-                permissions: permissions, status: status, settings: settings,
+                permissions: permissions, status: status, settings: settings, windows: windows,
                 retry: { [weak self] in
                     guard let self else { return }
                     self.accessibilityChanged(self.permissions.accessibilityGranted)
                 },
-                changeShortcut: { [weak self] in self?.showSettings(.switcher) }
+                changeShortcut: { [weak self] in self?.showSettings(.shortcuts) }
             )
         }
         onboarding?.show()
+    }
+
+    @objc private func showAbout() {
+        let before = NSApp.windows
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "AraUtils",
+            .credits: NSAttributedString(
+                string: "Small, fast utilities for macOS.",
+                attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+            ),
+        ])
+        // AppKit makes one panel and keeps it.
+        aboutPanel = aboutPanel ?? NSApp.windows.first { !before.contains($0) }
+        aboutPanel.map { windows.show($0, as: "About AraUtils") }
     }
 
     private func anotherInstanceIsRunning() -> Bool {

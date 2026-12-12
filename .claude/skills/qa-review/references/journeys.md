@@ -73,3 +73,12 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 6. ⌘Q, ⌘W, ⌘A, ⌘V while searching. → Nothing closes; the last two edit.
 7. An input method (Japanese, or ´ then e). → Return and arrows belong to it while it is composing.
 8. Switch windows without searching, then read the log. → No browser was asked.
+
+## Own windows
+
+1. Open the settings. → Dock icon and menu bar of AraUtils. Close them. → Both go, the app before has the keyboard, and ⌥⇥ works.
+2. Open them, click another app's window over them. → Dock icon, ⌘⇥ and ⌥⇥ each bring them back, at the same page. *Caught: nothing did, and the user had to open them again from the menu bar.*
+3. Allow a browser, then something refused in System Settings. → The settings come back with the new state. Close them first: nothing appears.
+4. Hide AraUtils (⌘H), then ⌥⇥. → The switcher appears.
+5. Every page on the smallest display. → No scrolling with ordinary settings. *Caught: one page of five sections.*
+6. Search with the settings open behind another app. → Typing and the way back work as without them.

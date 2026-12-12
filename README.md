@@ -33,7 +33,7 @@ Hold ⌥, press ⇥, let go: you are in the window you wanted. Not just the app,
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
-  <img src="docs/images/settings-light.png" width="420" alt="Switcher settings: shortcuts, windows to show, appearance and exceptions">
+  <img src="docs/images/settings-light.png" width="560" alt="The settings: a sidebar, and the page for which windows to show and how">
 </picture>
 </div>
 

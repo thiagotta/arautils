@@ -118,6 +118,20 @@ final class SwitcherFeature {
     /// Opens the switcher with the search field, from the menu.
     func search() { coordinator?.openSearch() }
 
+    /// Lists the open windows of AraUtils itself.
+    func setOwnWindows(_ windows: AppWindows) {
+        source.setOwnWindows(Self.facts(of: windows), focused: windows.focused.map { WindowID(UInt32($0.windowNumber)) })
+    }
+
+    static func facts(of windows: AppWindows) -> [WindowFacts] {
+        windows.open.filter { $0.window.windowNumber > 0 }.map {
+            WindowFacts(
+                id: WindowID(UInt32($0.window.windowNumber)), pid: ProcessInfo.processInfo.processIdentifier,
+                title: $0.title, size: $0.window.frame.size
+            )
+        }
+    }
+
     // MARK: Shortcuts
 
     /// Changes one shortcut; nil removes it. Returns false, and keeps the old ones, when macOS

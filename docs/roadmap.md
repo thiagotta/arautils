@@ -16,6 +16,7 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates an
 | 6a | `switcher-tile-icon` | Larger app icon over the corner of each picture | Done; confirmed in use |
 | 6b | `desktop-badge` | Blue screen with the desktop's number in place of "Desktop 2" | Done; confirmed in use |
 | 7 | `switcher-search` | Type to filter with ranked matches and highlighting, browser tabs included (by title and address) | Built; live checks pending |
+| 7a | `settings-sidebar` | Settings with a sidebar and short pages; Dock icon and a place in the switcher while a window of AraUtils is open; the window comes back after a permission | Built; seen in a live check, not yet confirmed in use |
 | 8 | `switcher-polish` | Windowless apps, tab groups, Dock badges, drag a file onto a tile, selected-window preview, trackpad gesture trigger | Planned |
 
 ## Screenshot tools
@@ -24,7 +25,7 @@ Modelled on what makes Shottr pleasant: instant capture, precise selection, quic
 
 | # | Change | Scope |
 |---|---|---|
-| 9 | `capture-area` | Global shortcut, crosshair area selection with magnifier and pixel dimensions, window and full-screen capture, copy to clipboard and save; its own Screenshots tab in settings |
+| 9 | `capture-area` | Global shortcut, crosshair area selection with magnifier and pixel dimensions, window and full-screen capture, copy to clipboard and save; its own pages in the settings |
 | 10 | `capture-editor` | Lightweight editor: arrows, boxes, text, blur/pixelate, crop, colour picker |
 | 11 | `capture-extras` | Scrolling capture, pin a capture on screen, text recognition, measure distances, history |
 

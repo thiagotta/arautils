@@ -33,11 +33,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let search: () -> Void
     private let showSettings: () -> Void
     private let showPermissions: () -> Void
+    private let showAbout: () -> Void
     private var subscription: AnyCancellable?
 
     init(
         permissions: Permissions, status: SetupStatus, settings: SettingsStore,
-        search: @escaping () -> Void, showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void
+        search: @escaping () -> Void, showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void,
+        showAbout: @escaping () -> Void
     ) {
         self.permissions = permissions
         self.status = status
@@ -45,6 +47,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         self.search = search
         self.showSettings = showSettings
         self.showPermissions = showPermissions
+        self.showAbout = showAbout
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
 
@@ -113,37 +116,37 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openPermissions() { showPermissions() }
 
-    @objc private func openAbout() {
-        NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "AraUtils",
-            .credits: NSAttributedString(
-                string: "Small, fast utilities for macOS.",
-                attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
-            ),
-        ])
-    }
+    @objc private func openAbout() { showAbout() }
 
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
-/// Never seen, because the app has no Dock icon, but ⌘W, ⌘Q and ⌘, in its windows come from here.
+/// The menu bar while a window of AraUtils is in front.
 @MainActor
 enum MainMenu {
-    static func make(target: AnyObject, settings: Selector) -> NSMenu {
+    static func make(target: AnyObject, settings: Selector, about: Selector) -> NSMenu {
         let app = NSMenu(title: "AraUtils")
+        app.addItem(withTitle: "About AraUtils", action: about, keyEquivalent: "").target = target
+        app.addItem(.separator())
         let settingsItem = app.addItem(withTitle: "Settings…", action: settings, keyEquivalent: ",")
         settingsItem.target = target
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide AraUtils", action: #selector(NSApplication.hide), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications), keyEquivalent: "h")
+            .keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: "")
+        app.addItem(.separator())
         app.addItem(withTitle: "Quit AraUtils", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
-        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
 
         let main = NSMenu()
         for menu in [app, window] {
             let item = main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "")
             item.submenu = menu
         }
+        // Lists the open windows.
+        NSApp.windowsMenu = window
         return main
     }
 }

@@ -2,70 +2,105 @@ import AppKit
 import AraCore
 import AraDesign
 import AraPlatform
+import Combine
 import SwiftUI
 import SwitcherCore
 import SwitcherPlatform
 import UniformTypeIdentifiers
 
-/// What the settings are sorted into: the app itself, then one category per utility.
-enum SettingsCategory: Int, CaseIterable {
-    case general, switcher
+/// The pages of the settings: the app itself, then those of each utility.
+enum SettingsCategory: String, CaseIterable {
+    case general, shortcuts, windows, search, exceptions
+
+    /// The utility a page belongs to; nil for the app itself.
+    var utility: String? { self == .general ? nil : "Window Switcher" }
 
     var title: String {
         switch self {
         case .general: "General"
-        case .switcher: "Window Switcher"
+        case .shortcuts: "Shortcuts"
+        case .windows: "Windows"
+        case .search: "Search"
+        case .exceptions: "Exceptions"
         }
     }
 
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .switcher: "rectangle.on.rectangle"
+        case .shortcuts: "keyboard"
+        case .windows: "rectangle.on.rectangle"
+        case .search: "magnifyingglass"
+        case .exceptions: "nosign.app"
         }
     }
 }
 
-/// The settings window, with a toolbar tab per category. Changes apply at once.
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    @Published var category = SettingsCategory.general
+}
+
+/// The settings window: a sidebar and the page chosen in it. Changes apply at once.
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
+    static let size = NSSize(width: 680, height: 480)
+    static let sidebarWidth: CGFloat = 180
+
     let window: NSWindow
-    private let tabs = SettingsTabs()
+    private let navigation = SettingsNavigation()
     private let recorder: ShortcutRecorder
     private let login: LoginItem
     private let browsers: BrowserAccess
+    private let windows: AppWindows
+    /// One for each thing that can be allowed, as the user may be after several.
+    private var trips: [String: ReturnTrip] = [:]
+    private var titles: AnyCancellable?
 
     init(
         store: SettingsStore, recorder: ShortcutRecorder, login: LoginItem = LoginItem(), browsers: BrowserAccess,
-        showPermissions: @escaping () -> Void
+        windows: AppWindows, showPermissions: @escaping () -> Void
     ) {
         self.recorder = recorder
         self.login = login
         self.browsers = browsers
-        for category in SettingsCategory.allCases {
-            let page: NSViewController = switch category {
-            case .general:
-                Self.host(GeneralSettingsView(
-                    store: store, login: login, showPermissions: showPermissions, quit: { NSApp.terminate(nil) }
-                ))
-            case .switcher:
-                Self.host(SwitcherSettingsView(store: store, recorder: recorder, browsers: browsers))
-            }
-            page.title = category.title
-            let item = NSTabViewItem(viewController: page)
-            item.label = category.title
-            item.image = NSImage(systemSymbolName: category.symbol, accessibilityDescription: nil)
-            tabs.addTabViewItem(item)
-        }
-        window = NSWindow(contentViewController: tabs)
-        window.styleMask = [.titled, .closable]
-        window.toolbarStyle = .preference
-        window.isReleasedWhenClosed = false
-        window.collectionBehavior = .moveToActiveSpace
+        self.windows = windows
+        window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered, defer: true
+        )
         super.init()
+
+        let split = NSSplitViewController()
+        let sidebar = NSSplitViewItem(sidebarWithViewController: Self.host(SettingsSidebar(navigation: navigation)))
+        sidebar.canCollapse = false
+        sidebar.minimumThickness = Self.sidebarWidth
+        sidebar.maximumThickness = Self.sidebarWidth
+        split.addSplitViewItem(sidebar)
+        split.addSplitViewItem(NSSplitViewItem(viewController: Self.host(SettingsDetail(
+            navigation: navigation, store: store, recorder: recorder, login: login, browsers: browsers,
+            actions: SettingsActions(
+                showPermissions: showPermissions, quit: { NSApp.terminate(nil) },
+                allowBrowser: { [weak self] in self?.allowBrowser($0) },
+                openAutomation: { [weak self] in self?.openAutomation(for: $0) },
+                openLoginItems: { [weak self] in self?.openLoginItems() }
+            )
+        ))))
+        window.contentViewController = split
+        window.setContentSize(Self.size)
+        // An empty toolbar gives the title its place beside the sidebar.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenNone]
         window.delegate = self
-        tabs.fitWindow()
         window.center()
+        titles = navigation.$category.sink { [window, recorder] category in
+            // Its field goes with the page.
+            if recorder.isRecording { recorder.cancel() }
+            window.title = category.title
+            window.subtitle = category.utility ?? ""
+        }
         recorder.bringToFront = { [weak window] in
             guard let window else { return false }
             if !NSApp.isActive || !window.isKeyWindow {
@@ -81,24 +116,56 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private static func host(_ view: some View) -> NSViewController {
         let host = NSHostingController(rootView: view)
-        host.sizingOptions = [.preferredContentSize]
+        // The window decides on the size, not the page.
+        host.sizingOptions = []
         return host
     }
 
-    /// Shows the window at this category, or where the user left it.
+    /// Shows the window at this page, or where the user left it.
     func show(_ category: SettingsCategory? = nil) {
         login.refresh()
         recorder.clear()
         browsers.refresh()
         browsers.startWatching()
         if let category { select(category) }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        // Activation is only a request, which macOS may decline; the window must come forward anyway.
-        window.orderFrontRegardless()
+        windows.show(window, as: "Settings")
     }
 
-    func select(_ category: SettingsCategory) { tabs.selectedTabViewItemIndex = category.rawValue }
+    func select(_ category: SettingsCategory) { navigation.category = category }
+
+    // MARK: Permissions on the way
+
+    private func comeBack() {
+        guard windows.contains(window) else { return }
+        windows.show(window)
+    }
+
+    private func trip(for target: String) -> ReturnTrip {
+        let trip = trips[target] ?? ReturnTrip()
+        trips[target] = trip
+        return trip
+    }
+
+    private func allowBrowser(_ bundleID: String) {
+        browsers.allow([bundleID]) { [weak self] in self?.comeBack() }
+    }
+
+    private func openAutomation(for bundleID: String) {
+        browsers.openSystemSettings()
+        trip(for: bundleID).wait(
+            look: { [browsers] in browsers.refresh() },
+            until: { [browsers] in browsers.entries.first { $0.bundleID == bundleID }?.permission == .allowed },
+            then: { [weak self] in self?.comeBack() }
+        )
+    }
+
+    private func openLoginItems() {
+        login.openSystemSettings()
+        trip(for: "login").wait(
+            look: { [login] in login.refresh() }, until: { [login] in login.state == .on },
+            then: { [weak self] in self?.comeBack() }
+        )
+    }
 
     /// The login item and the shortcuts of macOS may have been changed in System Settings meanwhile.
     func windowDidBecomeKey(_ notification: Notification) {
@@ -108,104 +175,127 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
     func windowDidResignKey(_ notification: Notification) { recorder.focusLost() }
     func windowWillClose(_ notification: Notification) {
+        trips.values.forEach { $0.cancel() }
         recorder.cancel()
         browsers.stopWatching()
     }
     @objc private func appResigned() { recorder.focusLost() }
 }
 
-/// Toolbar tabs whose window takes the height of the page that is showing.
-private final class SettingsTabs: NSTabViewController {
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        tabStyle = .toolbar
-        transitionOptions = []
-    }
-
-    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-        super.tabView(tabView, didSelect: tabViewItem)
-        fitWindow()
-    }
-
-    override func preferredContentSizeDidChange(for viewController: NSViewController) {
-        super.preferredContentSizeDidChange(for: viewController)
-        fitWindow()
-    }
-
-    /// Keeps the top edge, with the tabs, where it is.
-    func fitWindow() {
-        guard tabViewItems.indices.contains(selectedTabViewItemIndex),
-              let page = tabViewItems[selectedTabViewItemIndex].viewController, let window = view.window
-        else { return }
-        let size = page.preferredContentSize
-        guard size.width > 0, size.height > 0 else { return }
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
-        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-        if frame != window.frame { window.setFrame(frame, display: true) }
-    }
+/// What the pages can start that happens elsewhere.
+struct SettingsActions {
+    var showPermissions: () -> Void = {}
+    var quit: () -> Void = {}
+    var allowBrowser: (String) -> Void = { _ in }
+    var openAutomation: (String) -> Void = { _ in }
+    var openLoginItems: () -> Void = {}
 }
 
-/// A page of settings: a grouped form, which scrolls only if the display is too low for it, and
-/// an optional footer that always stays in view.
-private struct SettingsPage<Content: View, Footer: View>: View {
-    let maximumHeight: CGFloat
-    @ViewBuilder let content: Content
-    @ViewBuilder let footer: Footer
-    @State private var formHeight: CGFloat = 0
-    @State private var footerHeight: CGFloat = 0
+struct SettingsSidebar: View {
+    @ObservedObject var navigation: SettingsNavigation
 
-    private var available: CGFloat { maximumHeight - footerHeight }
+    private static let utilities = SettingsCategory.allCases.compactMap(\.utility).reduce(into: [String]()) { names, name in
+        if !names.contains(name) { names.append(name) }
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                Form { content }
-                    .formStyle(.grouped)
-                    .scrollDisabled(true)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { formHeight = $0 }
+        // A list offers to select nothing; there is always a page.
+        List(selection: Binding(get: { navigation.category }, set: { if let category = $0 { navigation.category = category } })) {
+            rows(of: nil)
+            ForEach(Self.utilities, id: \.self) { utility in
+                Section(utility) { rows(of: utility) }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: formHeight == 0 ? nil : min(formHeight, available))
-            if formHeight > available { Divider() }
-            footer.onGeometryChange(for: CGFloat.self, of: \.size.height) { footerHeight = $0 }
         }
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .listStyle(.sidebar)
+    }
+
+    private func rows(of utility: String?) -> some View {
+        ForEach(SettingsCategory.allCases.filter { $0.utility == utility }, id: \.self) { category in
+            Label(category.title, systemImage: category.symbol).tag(Optional(category))
+        }
     }
 }
 
-/// The tallest a page may get: the display without the menu bar, the Dock and the window's toolbar.
-@MainActor
-private var tallestPage: CGFloat { (NSScreen.main?.visibleFrame.height ?? 800) - 100 }
+/// The page chosen in the sidebar. It scrolls only if it has more than fits.
+struct SettingsDetail: View {
+    @ObservedObject var navigation: SettingsNavigation
+    @ObservedObject var store: SettingsStore
+    @ObservedObject var recorder: ShortcutRecorder
+    @ObservedObject var login: LoginItem
+    @ObservedObject var browsers: BrowserAccess
+    var actions = SettingsActions()
 
-// MARK: General
+    var body: some View {
+        Form {
+            if navigation.category.utility != nil, let reason = recorder.offReason() { offNotice(reason) }
+            switch navigation.category {
+            case .general: GeneralPage(store: store, login: login, needsPermission: recorder.needsPermission(), actions: actions)
+            case .shortcuts:
+                Section {
+                    ForEach(SwitcherScope.allCases, id: \.self) { ShortcutRow(scope: $0, store: store, recorder: recorder) }
+                }
+            case .windows: WindowsPage(store: store)
+            case .search: Section { BrowserTabRows(isOn: $store.switcher.findsTabs, browsers: browsers, actions: actions) }
+            case .exceptions: Section { ExceptionRows(exceptions: $store.switcher.exceptions) }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollBounceBehavior(.basedOnSize)
+        // Each page starts at its top.
+        .id(navigation.category)
+    }
+
+    private func offNotice(_ reason: String) -> some View {
+        Section {
+            Label {
+                LabeledContent {
+                    if recorder.needsPermission() { Button("Permissions…", action: actions.showPermissions) }
+                } label: {
+                    Text("Window switching is off")
+                    Text(reason)
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        }
+    }
+}
 
 /// What concerns AraUtils as a whole, whichever utilities are in use.
-struct GeneralSettingsView: View {
+private struct GeneralPage: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var login: LoginItem
-    let showPermissions: () -> Void
-    let quit: () -> Void
+    let needsPermission: Bool
+    let actions: SettingsActions
 
     var body: some View {
-        SettingsPage(maximumHeight: tallestPage) {
-            Section {
-                loginRow
-                Toggle(isOn: $store.showsMenuBarIcon) {
-                    Text("Show icon in the menu bar")
-                    if !store.showsMenuBarIcon {
-                        Text("To get back here, open AraUtils again. The icon still appears if switching stops working.")
-                    }
+        Section {
+            loginRow
+            Toggle(isOn: $store.showsMenuBarIcon) {
+                Text("Show icon in the menu bar")
+                if !store.showsMenuBarIcon {
+                    Text("To get back here, open AraUtils again. The icon still appears if switching stops working.")
                 }
             }
-        } footer: {
-            HStack {
-                Button("Permissions…", action: showPermissions)
-                Spacer()
-                Button("Quit AraUtils", action: quit)
+        }
+        Section {
+            LabeledContent {
+                Button("Show…", action: actions.showPermissions).accessibilityLabel("Show permissions")
+            } label: {
+                Text("Permissions")
+                if needsPermission {
+                    Text.problem("Accessibility is not allowed, so window switching is off.", .orange)
+                } else {
+                    Text("Accessibility and Screen Recording.")
+                }
             }
-            .padding([.horizontal, .bottom], Tokens.Space.xl)
+        }
+        Section {
+            LabeledContent {
+                Button("Quit AraUtils", action: actions.quit)
+            } label: {
+                Text("AraUtils keeps running when you close this window.").font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -213,65 +303,50 @@ struct GeneralSettingsView: View {
         Toggle(isOn: Binding(get: { login.state != .off }, set: { login.set($0) })) {
             Text("Start at login")
             if let problem = login.problem {
-                Text(problem).foregroundStyle(.red)
+                Text.problem(problem, .red)
             } else if login.state == .needsApproval {
                 Text("Not active yet. Allow AraUtils under Login Items in System Settings.")
-                Button("Open Login Items…", action: login.openSystemSettings)
+                Button("Open Login Items…", action: actions.openLoginItems)
                     .controlSize(.small)
             }
         }
     }
 }
 
-// MARK: Window Switcher
+private extension Text {
+    /// A line about something wrong. Only its symbol has the colour, which is too faint for text.
+    static func problem(_ text: String, _ color: Color) -> Text {
+        let symbol = Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundStyle(color)
+        return Text("\(symbol) \(Text(text))").foregroundStyle(.primary)
+    }
+}
 
-struct SwitcherSettingsView: View {
+/// Which windows the switcher shows, and how.
+private struct WindowsPage: View {
     @ObservedObject var store: SettingsStore
-    @ObservedObject var recorder: ShortcutRecorder
-    @ObservedObject var browsers: BrowserAccess
-    var maximumHeight = tallestPage
 
     var body: some View {
-        SettingsPage(maximumHeight: maximumHeight) {
-            if let reason = recorder.offReason() {
-                Section {
-                    Label {
-                        Text("Window switching is off")
-                        Text(reason)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                }
+        Section("Windows to Show") {
+            Toggle("Minimized windows", isOn: $store.switcher.filter.showsMinimized)
+            Toggle("Windows of hidden apps", isOn: $store.switcher.filter.showsHiddenApps)
+            Toggle(isOn: $store.switcher.filter.showsOtherDesktops) {
+                Text("Windows on other desktops")
+                Text("Includes full-screen windows.")
             }
-            Section("Shortcuts") {
-                ForEach(SwitcherScope.allCases, id: \.self) { ShortcutRow(scope: $0, store: store, recorder: recorder) }
+        }
+        Section("Appearance") {
+            Picker("Size", selection: $store.switcher.size) {
+                Text("Small").tag(SwitcherSettings.Size.small)
+                Text("Medium").tag(SwitcherSettings.Size.medium)
+                Text("Large").tag(SwitcherSettings.Size.large)
             }
-            Section("Windows to Show") {
-                Toggle("Minimized windows", isOn: $store.switcher.filter.showsMinimized)
-                Toggle("Windows of hidden apps", isOn: $store.switcher.filter.showsHiddenApps)
-                Toggle(isOn: $store.switcher.filter.showsOtherDesktops) {
-                    Text("Windows on other desktops")
-                    Text("Includes full-screen windows.")
-                }
+            .pickerStyle(.segmented)
+            Picker(selection: $store.switcher.showDelay) {
+                ForEach(SwitcherSettings.showDelays, id: \.self) { Text(Self.title(forDelay: $0)).tag($0) }
+            } label: {
+                Text("Show windows after")
+                if store.switcher.showDelay > 0 { Text("A quick tap switches without showing them.") }
             }
-            Section("Search") { BrowserTabRows(isOn: $store.switcher.findsTabs, browsers: browsers) }
-            Section("Appearance") {
-                Picker("Size", selection: $store.switcher.size) {
-                    Text("Small").tag(SwitcherSettings.Size.small)
-                    Text("Medium").tag(SwitcherSettings.Size.medium)
-                    Text("Large").tag(SwitcherSettings.Size.large)
-                }
-                .pickerStyle(.segmented)
-                Picker(selection: $store.switcher.showDelay) {
-                    ForEach(SwitcherSettings.showDelays, id: \.self) { Text(Self.title(forDelay: $0)).tag($0) }
-                } label: {
-                    Text("Show windows after")
-                    if store.switcher.showDelay > 0 { Text("A quick tap switches without showing them.") }
-                }
-            }
-            Section("Exceptions") { ExceptionRows(exceptions: $store.switcher.exceptions) }
-        } footer: {
-            EmptyView()
         }
     }
 
@@ -284,6 +359,7 @@ struct SwitcherSettingsView: View {
 private struct BrowserTabRows: View {
     @Binding var isOn: Bool
     @ObservedObject var browsers: BrowserAccess
+    let actions: SettingsActions
 
     var body: some View {
         Toggle(isOn: $isOn) {
@@ -297,11 +373,11 @@ private struct BrowserTabRows: View {
                     case .allowed:
                         Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green).labelStyle(StatusLabelStyle())
                     case .undecided:
-                        Button("Allow…") { browsers.allow([entry.bundleID]) }
+                        Button("Allow…") { actions.allowBrowser(entry.bundleID) }
                             .disabled(browsers.isAsking)
                             .accessibilityLabel("Allow finding tabs in \(entry.name)")
                     case .refused:
-                        Button("Open Settings…") { browsers.openSystemSettings() }
+                        Button("Open Settings…") { actions.openAutomation(entry.bundleID) }
                     case .notRunning:
                         Text("Not open").foregroundStyle(.secondary)
                     }
@@ -367,13 +443,13 @@ private struct ShortcutRow: View {
         } label: {
             Text(scope.title)
             if let refusal = recorder.refusal, recorder.refusedScope == scope {
-                Text(refusal).foregroundStyle(.red)
+                Text.problem(refusal, .red)
             } else if isRecording {
                 Text("Press Escape to cancel.")
             } else {
                 Text(explanation)
                 if let shortcut, let warning = recorder.warning(about: shortcut, for: scope) {
-                    Text(warning).foregroundStyle(.orange)
+                    Text.problem(warning, .orange)
                 }
             }
         }
@@ -450,6 +526,19 @@ private struct ExceptionRows: View {
     @Binding var exceptions: [AppException]
 
     var body: some View {
+        // First, so that a long list does not push it out of sight.
+        LabeledContent {
+            Menu("Add App…") {
+                ForEach(candidates) { app in Button(app.name) { add(app) } }
+                Divider()
+                Button("Other…", action: chooseOther)
+            }
+            .fixedSize()
+        } label: {
+            Text("For apps you never switch to, or that need the shortcuts themselves.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
         ForEach($exceptions) { $exception in
             LabeledContent {
                 Picker("Treatment of \(exception.name)", selection: $exception.treatment) {
@@ -468,18 +557,6 @@ private struct ExceptionRows: View {
                     Text(exception.name).lineLimit(1).truncationMode(.middle)
                 }
             }
-        }
-        LabeledContent {
-            Menu("Add App…") {
-                ForEach(candidates) { app in Button(app.name) { add(app) } }
-                Divider()
-                Button("Other…", action: chooseOther)
-            }
-            .fixedSize()
-        } label: {
-            Text("For apps you never switch to, or that need the shortcuts themselves.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 

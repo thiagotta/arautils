@@ -10,15 +10,16 @@ import SwitcherCore
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let permissions: Permissions
+    private let windows: AppWindows
+    private let trip = ReturnTrip()
 
     init(
-        permissions: Permissions, status: SetupStatus, settings: SettingsStore,
+        permissions: Permissions, status: SetupStatus, settings: SettingsStore, windows: AppWindows,
         retry: @escaping () -> Void, changeShortcut: @escaping () -> Void
     ) {
         self.permissions = permissions
-        let host = NSHostingController(rootView: OnboardingView(
-            permissions: permissions, status: status, settings: settings, retry: retry, changeShortcut: changeShortcut
-        ))
+        self.windows = windows
+        let host = NSHostingController(rootView: AnyView(EmptyView()))
         host.sizingOptions = [.preferredContentSize]
         window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable]
@@ -27,19 +28,34 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.collectionBehavior = .moveToActiveSpace
         super.init()
         window.delegate = self
+        host.rootView = AnyView(OnboardingView(
+            permissions: permissions, status: status, settings: settings, retry: retry, changeShortcut: changeShortcut,
+            requestAccessibility: { [weak self] in self?.requestAccessibility() }
+        ))
+        host.view.layoutSubtreeIfNeeded()
         window.center()
+    }
+
+    /// It is allowed in System Settings, which covers this window meanwhile. Not so for Screen
+    /// Recording: there macOS asks to quit and reopen AraUtils, and this window must not cover that.
+    private func requestAccessibility() {
+        permissions.requestAccessibility()
+        trip.wait(until: { [permissions] in permissions.accessibilityGranted }, then: { [weak self] in self?.comeBack() })
+    }
+
+    private func comeBack() {
+        guard windows.contains(window) else { return }
+        windows.show(window)
     }
 
     func windowWillClose(_ notification: Notification) {
         permissions.setWatchingScreenRecording(false)
+        trip.cancel()
     }
 
     func show() {
         permissions.setWatchingScreenRecording(true)
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
-        // Activation is only a request, which macOS may decline; the window must come forward anyway.
-        window.orderFrontRegardless()
+        windows.show(window, as: "Setup")
     }
 }
 
@@ -49,6 +65,7 @@ private struct OnboardingView: View {
     @ObservedObject var settings: SettingsStore
     let retry: () -> Void
     let changeShortcut: () -> Void
+    let requestAccessibility: () -> Void
 
     var body: some View {
         OnboardingContent(
@@ -58,7 +75,7 @@ private struct OnboardingView: View {
             // It gets in the way only while both use the same shortcut.
             otherSwitcher: settings.switcher.shortcut == SwitcherSettings.defaultShortcut ? status.otherSwitcher : nil,
             screenRecording: permissions.screenRecording,
-            requestAccessibility: permissions.requestAccessibility,
+            requestAccessibility: requestAccessibility,
             requestScreenRecording: permissions.requestScreenRecording,
             restart: {
                 LaunchIdentity.reopenAfterExit()

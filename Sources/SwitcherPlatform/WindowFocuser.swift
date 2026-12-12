@@ -37,6 +37,12 @@ public final class WindowFocuser: WindowFocusing {
             isMinimized: window.isMinimized
         )
         request += 1
+        if let own = NSApp.ownWindow(window) {
+            // It comes to the Space that is showing, so there is nothing to check afterwards.
+            own.makeKeyAndOrderFront(nil)
+            queue.async { Self.perform(target) }
+            return
+        }
         let number = request
         let origin = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let started = ProcessInfo.processInfo.systemUptime
@@ -142,5 +148,13 @@ public final class WindowFocuser: WindowFocusing {
             record[0x08] = phase
             _ = record.withUnsafeMutableBufferPointer { post(&psn, $0.baseAddress!) }
         }
+    }
+}
+
+extension NSApplication {
+    /// The window of this app that a snapshot describes, or nil when it belongs to another app.
+    func ownWindow(_ snapshot: WindowSnapshot) -> NSWindow? {
+        guard snapshot.pid == ProcessInfo.processInfo.processIdentifier else { return nil }
+        return windows.first { $0.windowNumber == Int(snapshot.id.raw) }
     }
 }

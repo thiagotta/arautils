@@ -217,13 +217,14 @@ public final class BrowserAccess: ObservableObject {
     }
 
     /// Makes macOS ask the user about these browsers, one after the other.
-    public func allow(_ bundleIDs: [String]) {
+    /// - Parameter answered: called when the user has answered them all.
+    public func allow(_ bundleIDs: [String], answered: @escaping @MainActor () -> Void = {}) {
         guard !isAsking else { return }
         isAsking = true
-        check(asking: Set(bundleIDs))
+        check(asking: Set(bundleIDs), then: answered)
     }
 
-    private func check(asking: Set<String>) {
+    private func check(asking: Set<String>, then finished: @escaping @MainActor () -> Void = {}) {
         let browsers = Browsers.installed().map { browser in
             (browser.bundleID, browser.name, NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleID).first?.processIdentifier)
         }
@@ -235,6 +236,7 @@ public final class BrowserAccess: ObservableObject {
                 guard let self else { return }
                 if !asking.isEmpty { self.isAsking = false }
                 if self.entries != entries { self.entries = entries }
+                finished()
             }
         }
     }

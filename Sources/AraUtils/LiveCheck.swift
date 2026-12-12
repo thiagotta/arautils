@@ -4,6 +4,7 @@ import AraPlatform
 import SwitcherCore
 import SwitcherPlatform
 import SwitcherUI
+import ScreenCaptureKit
 
 /// Exercises the real window adapters on the windows of the test app, and on nothing else.
 /// Started by scripts/live-check.sh.
@@ -30,12 +31,16 @@ enum LiveCheck {
         print("  \(passed ? "✓" : "✗") \(name)\(time)")
     }
 
+    /// Only the part about AraUtils' own windows, which needs no test app.
+    static let settingsOnly = "settings"
+
     private static func checks() async {
         print("AraUtils live check")
         guard AXIsProcessTrusted() else { return report(false, "Accessibility is allowed for AraUtils") }
         // Behind the lock screen macOS does not say which windows there are.
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         guard session?["CGSSessionScreenIsLocked"] as? Bool != true else { return report(false, "The screen is unlocked") }
+        if CommandLine.arguments.contains(settingsOnly) { return await checkSettingsWindow() }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: testApp).first else {
             return report(false, "The test app is running")
         }
@@ -107,6 +112,7 @@ enum LiveCheck {
         await expect("Quits the app", .quitApp, on: "Plain") { app.isTerminated && window("Plain") == nil }
         source.stop()
         await checkSearchPanel()
+        await checkSettingsWindow()
         checkGuard()
     }
 
@@ -148,6 +154,120 @@ enum LiveCheck {
         await pause(0.3)
         report(!panel.hasKeyboard && NSApp.keyWindow == nil && front() == before, "The keyboard goes back")
         report(!commands.contains("cancel"), "Ending a search does not cancel it a second time")
+    }
+
+    /// Shows the real settings window, with default settings that are not saved, and loses and finds it.
+    private static func checkSettingsWindow() async {
+        NSApp.setActivationPolicy(.accessory)
+        func front() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<40 where !condition() { await pause(0.05) }
+            return condition()
+        }
+        let own = ProcessInfo.processInfo.processIdentifier
+        let source = AXWindowSource()
+        let windows = AppWindows()
+        windows.onChange = {
+            source.setOwnWindows(SwitcherFeature.facts(of: windows), focused: windows.focused.map { WindowID(UInt32($0.windowNumber)) })
+        }
+        source.start()
+        defer { source.stop() }
+        let focuser = WindowFocuser(element: { source.element(for: $0) })
+        let actor = WindowOperator(element: { source.element(for: $0) }, rescan: { source.rescan($0) })
+        /// The frontmost ordinary window of all apps.
+        func topmost() -> Int? {
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+            return list?.first { $0[kCGWindowLayer as String] as? Int == 0 }?[kCGWindowNumber as String] as? Int
+        }
+        func listed() -> WindowSnapshot? { source.orderedWindows.first { $0.pid == own } }
+        let before = NSWorkspace.shared.frontmostApplication
+        report(listed() == nil && NSApp.activationPolicy() == .accessory, "Without a window it is not in the Dock")
+
+        let controller = SettingsWindowController(
+            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(), windows: windows, showPermissions: {}
+        )
+        controller.show()
+        report(await wait { NSApp.activationPolicy() == .regular && controller.window.isVisible }, "With the settings open it is")
+        report(await wait { listed()?.title == "Settings" }, "The switcher lists the settings")
+        // macOS does not give the keyboard to a process started in the background, as this one is;
+        // the same happens when the window comes back while System Settings is in use.
+        report(await wait { topmost() == controller.window.windowNumber }, "They are above the other windows")
+
+        before?.activate()
+        _ = await wait { front() != own }
+        guard front() != own, let settings = listed() else { return report(false, "Another app comes to the front") }
+        report(source.orderedWindows.first?.pid != own, "In another app, its window comes first")
+        focuser.focus(settings)
+        report(await wait { front() == own && controller.window.isKeyWindow }, "Choosing the settings in the switcher brings them back")
+
+        let size = controller.window.frame
+        for look in [NSAppearance.Name.darkAqua, .aqua] {
+            controller.window.appearance = NSAppearance(named: look)
+            for category in SettingsCategory.allCases {
+                controller.select(category)
+                await pause(0.25)
+                await photograph(controller.window, as: "live-settings-\(category)")
+            }
+        }
+        report(controller.window.frame == size, "Every page leaves the window as it is")
+
+        NSApp.hide(nil)
+        _ = await wait { NSApp.isHidden }
+        let panel = SwitcherPanelController(icon: SwitcherFixtures.icon)
+        panel.present(items: SwitcherFixtures.windows(3), selection: 1, thumbnails: nil)
+        await pause(0.2)
+        let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        report(
+            NSApp.isHidden && onScreen.contains { $0[kCGWindowOwnerPID as String] as? Int32 == own && ($0[kCGWindowLayer as String] as? Int ?? 0) > 0 },
+            "The switcher appears although AraUtils is hidden"
+        )
+        panel.dismiss()
+        windows.show(controller.window)
+        report(await wait { !NSApp.isHidden && topmost() == controller.window.windowNumber }, "Opening the settings again shows them")
+        NSApp.hide(nil)
+        _ = await wait { NSApp.isHidden }
+        if let hidden = listed() {
+            report(hidden.isAppHidden, "The settings are listed as hidden")
+            focuser.focus(hidden)
+            report(await wait { !NSApp.isHidden && front() == own && controller.window.isVisible }, "Choosing them shows them again")
+        } else {
+            report(false, "The settings are listed while hidden")
+        }
+
+        before?.activate()
+        _ = await wait { front() != own }
+        panel.present(items: SwitcherFixtures.windows(3), selection: 1, thumbnails: nil)
+        panel.beginSearch(held: [], includesTabs: false)
+        await pause(0.2)
+        let searched = panel.hasKeyboard && front() != own
+        panel.dismiss()
+        await pause(0.3)
+        report(searched && front() != own && !controller.window.isKeyWindow, "A search with the settings open gives the keyboard back to the app in front")
+
+        if let settings = listed() { actor.perform(.close, on: settings) { _ in } }
+        report(await wait { listed() == nil && !controller.window.isVisible && NSApp.activationPolicy() == .accessory }, "Closed from the switcher, it leaves the Dock")
+        report(await wait { front() != own }, "Another app has the keyboard again")
+    }
+
+    /// A picture of one of our own windows as it is on screen, for the screen review.
+    private static func photograph(_ window: NSWindow, as name: String) async {
+        guard CGPreflightScreenCaptureAccess(),
+              let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
+              let found = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) })
+        else { return print("  – No picture of \(name)") }
+        let configuration = SCStreamConfiguration()
+        configuration.width = Int(window.frame.width * 2)
+        configuration.height = Int(window.frame.height * 2)
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        guard let image = try? await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(desktopIndependentWindow: found), configuration: configuration
+        ) else { return print("  – No picture of \(name)") }
+        let directory = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/live-check")
+        let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+            .write(to: directory.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
     }
 
     /// Starts the real guard. It is told about shortcuts that are on, so that switching them on

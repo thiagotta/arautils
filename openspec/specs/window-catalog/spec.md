@@ -7,7 +7,7 @@ Defines which windows the switcher knows about, what state it tracks for each, h
 ## Requirements
 
 ### Requirement: Lists user-facing windows of regular apps
-The catalog SHALL contain the standard windows and titled dialogs of apps that appear in the Dock, on every Space including full-screen Spaces, and SHALL exclude panels, palettes, system dialogs, windows smaller than 100×50 points, windows that were closed but are still held in memory, and AraUtils' own windows.
+The catalog SHALL contain the standard windows and titled dialogs of apps that appear in the Dock, on every Space including full-screen Spaces, and SHALL exclude panels, palettes, system dialogs, windows smaller than 100×50 points, windows that were closed but are still held in memory, and the switcher itself.
 
 #### Scenario: Standard window
 - **WHEN** an app with a Dock icon has a standard document window open
@@ -130,3 +130,18 @@ The catalog SHALL be re-verified when the active Space changes, when displays ch
 #### Scenario: macOS does not answer
 - **WHEN** macOS gives no answer about which windows are on other Spaces
 - **THEN** windows already listed stay, and the question is asked again
+
+### Requirement: AraUtils' own windows are listed
+The settings, setup and About windows of AraUtils SHALL be listed like windows of other apps while they are open. The switcher itself SHALL NOT be listed.
+
+#### Scenario: Back to the settings
+- **WHEN** the settings are open, the user works in another app and presses ⌥⇥
+- **THEN** the settings are listed at their place in the order of use, and choosing them brings them to the front with the keyboard
+
+#### Scenario: Closed from the switcher
+- **WHEN** the user presses W on the settings in the open switcher
+- **THEN** the settings close and their tile goes
+
+#### Scenario: AraUtils hidden
+- **WHEN** AraUtils is hidden and the user presses ⌥⇥
+- **THEN** the switcher appears, and choosing the settings shows them again

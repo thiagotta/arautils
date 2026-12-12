@@ -110,9 +110,13 @@ Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` 
 
 ### Settings window
 
-Titled window, 480 pt wide, with toolbar tabs: General for the app, then one per utility. Each page is a grouped `Form`, and the window takes its height; only if the display is too low does the form scroll, never the footer. Changes apply at once. Labels name what is shown or what happens; a second line explains only what the label cannot. Problems replace that line in red, next to the control they are about. Choices with three or four sensible values are segmented or a menu, never a slider.
+Titled window of 680 × 480 pt that never changes size, with a sidebar of 180 pt: General for the app, then the pages of each utility below its name. One subject per page, as a grouped `Form` that fits without scrolling; only lists that the user fills may be longer. The title bar has the page, and the utility as subtitle. Changes apply at once. Labels name what is shown or what happens; a second line explains only what the label cannot. Problems replace that line, next to the control they are about, in the text colour behind a red symbol. Choices with three or four sensible values are segmented or a menu, never a slider.
 
-Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. While recording it has an accent ring and shows the modifiers as they go down. Without a shortcut it says "Add Shortcut" in the secondary colour. A button before it goes back to the default (↺) or removes the shortcut (✕). Problems that need attention but do not stop anything are orange.
+Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. While recording it has an accent ring and shows the modifiers as they go down. Without a shortcut it says "Add Shortcut" in the secondary colour. A button before it goes back to the default (↺) or removes the shortcut (✕). Problems that need attention but do not stop anything have an orange symbol.
+
+### Windows and the Dock
+
+Any ordinary window goes through `AppWindows`: while one is open, AraUtils is in the Dock, ⌘⇥ and its own switcher. A button that leads to System Settings brings its window back once the thing is allowed (`ReturnTrip`), above the others but without taking the keyboard.
 
 ### Menu bar item
 
