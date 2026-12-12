@@ -5,10 +5,12 @@ import SwiftUI
 
 /// Explains the permissions AraUtils needs and shows their live status.
 @MainActor
-final class OnboardingWindowController {
+final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
+    private let permissions: Permissions
 
     init(permissions: Permissions) {
+        self.permissions = permissions
         let host = NSHostingController(rootView: OnboardingView(permissions: permissions))
         host.sizingOptions = [.preferredContentSize]
         window = NSWindow(contentViewController: host)
@@ -16,10 +18,17 @@ final class OnboardingWindowController {
         window.title = "AraUtils"
         window.isReleasedWhenClosed = false
         window.collectionBehavior = .moveToActiveSpace
+        super.init()
+        window.delegate = self
         window.center()
     }
 
+    func windowWillClose(_ notification: Notification) {
+        permissions.setWatchingScreenRecording(false)
+    }
+
     func show() {
+        permissions.setWatchingScreenRecording(true)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         // Activation is only a request, which macOS may decline; the window must come forward anyway.
@@ -29,24 +38,17 @@ final class OnboardingWindowController {
 
 private struct OnboardingView: View {
     @ObservedObject var permissions: Permissions
-    @State private var askedSystem = false
 
     var body: some View {
         OnboardingContent(
             accessibilityGranted: permissions.accessibilityGranted,
-            showsAccessibilityHelp: askedSystem,
-            screenRecordingGranted: permissions.screenRecordingGranted,
-            requestAccessibility: {
-                // The first request makes macOS add AraUtils to the Accessibility list and offer
-                // to open System Settings; after that, go straight to the pane.
-                if askedSystem {
-                    permissions.openAccessibilitySettings()
-                } else {
-                    askedSystem = true
-                    permissions.requestAccessibility()
-                }
-            },
-            requestScreenRecording: permissions.requestScreenRecording
+            screenRecording: permissions.screenRecording,
+            requestAccessibility: permissions.requestAccessibility,
+            requestScreenRecording: permissions.requestScreenRecording,
+            restart: {
+                LaunchIdentity.reopenAfterExit()
+                NSApp.terminate(nil)
+            }
         )
     }
 }
@@ -54,11 +56,18 @@ private struct OnboardingView: View {
 /// The onboarding layout as a function of permission state, so it can be rendered in snapshots.
 struct OnboardingContent: View {
     let accessibilityGranted: Bool
-    /// After the user has been to System Settings and the permission still does not apply.
-    var showsAccessibilityHelp = false
-    let screenRecordingGranted: Bool
+    let screenRecording: Permissions.ScreenRecording
     let requestAccessibility: () -> Void
     let requestScreenRecording: () -> Void
+    let restart: () -> Void
+
+    private var screenRecordingButton: String? {
+        switch screenRecording {
+        case .missing: "Allow…"
+        case .allowedAfterRestart: "Restart"
+        case .allowed: nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.xl) {
@@ -81,21 +90,18 @@ struct OnboardingContent: View {
                 PermissionRow(
                     title: "Accessibility",
                     reason: "Lets AraUtils list your open windows and bring the one you choose to the front.",
-                    note: showsAccessibilityHelp
-                        ? "Already switched on there? Select AraUtils, remove it with −, then allow it again."
-                        : nil,
                     granted: accessibilityGranted,
-                    isPrimary: true,
+                    buttonTitle: accessibilityGranted ? nil : "Allow…",
                     action: requestAccessibility
                 )
                 PermissionRow(
                     title: "Screen Recording",
-                    tag: "Optional",
-                    reason: "Shows a picture of each window in the switcher. Without it you'll see app icons.",
-                    note: "Pictures appear the next time AraUtils starts after you allow this.",
-                    granted: screenRecordingGranted,
-                    isPrimary: false,
-                    action: requestScreenRecording
+                    reason: screenRecording == .allowedAfterRestart
+                        ? "Restart AraUtils to start showing window pictures."
+                        : "Lets the switcher show a picture of each window. Without it, switching still works, with app icons instead.",
+                    granted: screenRecording != .missing,
+                    buttonTitle: screenRecordingButton,
+                    action: screenRecording == .allowedAfterRestart ? restart : requestScreenRecording
                 )
             }
         }
@@ -106,13 +112,10 @@ struct OnboardingContent: View {
 
 private struct PermissionRow: View {
     let title: String
-    var tag: String?
     let reason: String
-    /// Extra guidance shown until the permission is granted.
-    var note: String?
     let granted: Bool
-    /// Only the permission the app cannot work without gets the prominent button.
-    let isPrimary: Bool
+    /// The one thing to do about this permission, or nil when nothing is left to do.
+    let buttonTitle: String?
     let action: () -> Void
 
     var body: some View {
@@ -122,37 +125,16 @@ private struct PermissionRow: View {
                 .foregroundStyle(granted ? Color.green : Color.secondary)
                 .accessibilityLabel(granted ? "Allowed" : "Not allowed yet")
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Tokens.Space.sm) {
-                    Text(title).font(.headline)
-                    if let tag {
-                        Text(tag)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
-                    }
-                }
+                Text(title).font(.headline)
                 Text(reason)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let note, !granted {
-                    Text(note)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if granted {
-                Text("Allowed").foregroundStyle(.secondary)
+            if let buttonTitle {
+                Button(buttonTitle, action: action).buttonStyle(.borderedProminent)
             } else {
-                if isPrimary {
-                    Button("Open System Settings", action: action).buttonStyle(.borderedProminent)
-                } else {
-                    Button("Open System Settings", action: action).buttonStyle(.bordered)
-                }
+                Text("Allowed").foregroundStyle(.secondary)
             }
         }
         .padding(Tokens.Space.md)

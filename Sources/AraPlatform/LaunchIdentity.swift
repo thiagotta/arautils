@@ -15,6 +15,17 @@ public enum LaunchIdentity {
         return responsible <= 0 || responsible == pid
     }
 
+    /// Starts this bundle again once the current process has gone. Call it right before quitting.
+    public static func reopenAfterExit() {
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = [
+            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"",
+            "sh", String(getpid()), Bundle.main.bundlePath,
+        ]
+        try? shell.run()
+    }
+
     /// Starts this bundle through Launch Services. Returns the exit code for the current process.
     public static func relaunch() -> Int32 {
         let open = Process()

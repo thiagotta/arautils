@@ -6,6 +6,9 @@ let arguments = CommandLine.arguments
 if let flag = arguments.firstIndex(of: "--snapshots"), arguments.indices.contains(flag + 1) {
     exit(SnapshotRunner.run(outputDirectory: arguments[flag + 1]))
 }
+if arguments.contains(Permissions.screenRecordingStatusFlag) {
+    exit(Permissions.screenRecordingStatusExitCode())
+}
 if arguments.contains("--diagnose") {
     exit(Diagnostics.run())
 }

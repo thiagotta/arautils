@@ -78,7 +78,7 @@ State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.sla
 
 ### Onboarding / permission window
 
-Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` heading, one row per permission: status symbol (green `checkmark.circle.fill` or secondary `circle`), `type.headline` name, `type.body` reason in secondary colour, one trailing button that opens the exact System Settings pane. Rows update live when a grant is detected.
+Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` heading, one row per permission: status symbol (green `checkmark.circle.fill` or secondary `circle`), `type.headline` name, `type.body` reason in secondary colour, one trailing button. Every button that is still to be used is prominent; a finished row has a check mark and "Allowed" instead. Rows update live when a grant is detected.
 
 ### Menu bar item
 

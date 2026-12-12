@@ -53,12 +53,12 @@ enum SnapshotRunner {
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
             let states = [
-                ("needed", false, false, false), ("needed-help", false, false, true), ("granted", true, false, false),
-                ("all-granted", true, true, false),
+                ("needed", false, Permissions.ScreenRecording.missing), ("switching-only", true, .missing),
+                ("restart", true, .allowedAfterRestart), ("all-granted", true, .allowed),
             ]
-            for (name, accessibility, recording, help) in states {
+            for (name, accessibility, recording) in states {
                 let url = directory.appendingPathComponent("onboarding-\(name)-\(suffix).png")
-                if renderOnboarding(accessibility: accessibility, recording: recording, help: help, appearance: appearance, to: url) {
+                if renderOnboarding(accessibility: accessibility, recording: recording, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
@@ -99,10 +99,10 @@ enum SnapshotRunner {
         return (try? png.write(to: url)) != nil
     }
 
-    private static func renderOnboarding(accessibility: Bool, recording: Bool, help: Bool, appearance: NSAppearance, to url: URL) -> Bool {
+    private static func renderOnboarding(accessibility: Bool, recording: Permissions.ScreenRecording, appearance: NSAppearance, to url: URL) -> Bool {
         let hosted = NSHostingView(rootView: OnboardingContent(
-            accessibilityGranted: accessibility, showsAccessibilityHelp: help, screenRecordingGranted: recording,
-            requestAccessibility: {}, requestScreenRecording: {}
+            accessibilityGranted: accessibility, screenRecording: recording,
+            requestAccessibility: {}, requestScreenRecording: {}, restart: {}
         ))
         let frame = NSRect(origin: .zero, size: hosted.fittingSize)
         let host = WindowBackgroundView(frame: frame)
