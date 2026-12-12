@@ -397,6 +397,74 @@ import Testing
         #expect(h.presenter.presentedThumbnails?.keys.map(\.raw) == [3])
     }
 
+    // MARK: Shift alone
+
+    @Test func shiftAloneStepsBackAtOnce() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.stepBack()
+        #expect(h.presenter.log.last == "select 0")
+        h.coordinator.stepBack()
+        #expect(h.presenter.log.last == "select 3", "each press is a step, wrapping around")
+        h.release()
+        #expect(h.focuser.focused == [4])
+    }
+
+    @Test func shiftTabInOneGoIsOneStep() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.move(.backward)
+        h.coordinator.stepBack()
+        h.scheduler.advance(by: 0.1)
+        h.coordinator.trigger(.backward)
+        #expect(h.presenter.log.last == "select 3")
+        h.coordinator.trigger(.backward)
+        #expect(h.presenter.log.last == "select 2", "only the first ⇥ belongs to ⇧")
+    }
+
+    @Test func shiftReportedJustAfterTabIsTheSameStep() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.trigger(.backward)
+        h.scheduler.advance(by: 0.01)
+        h.coordinator.stepBack()
+        #expect(h.presenter.log.last == "select 0")
+    }
+
+    @Test func aTabAfterAPauseIsAStepOfItsOwn() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.stepBack()
+        h.scheduler.advance(by: 0.5)
+        h.coordinator.trigger(.backward)
+        #expect(h.presenter.log.last == "select 3")
+    }
+
+    @Test func aTabForwardInBetweenEndsTheShiftStep() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.stepBack()
+        h.coordinator.trigger(.forward)
+        h.coordinator.trigger(.backward)
+        #expect(h.presenter.log.last == "select 0", "back, forward, back")
+    }
+
+    @Test func shiftDoesNothingBeforeThePanelShows() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.coordinator.trigger(.forward)
+        h.coordinator.stepBack()
+        h.release()
+        #expect(h.focuser.focused == [2])
+    }
+
+    @Test func shiftAfterAnActionChoosesAWindow() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.act(.minimize)
+        h.coordinator.stepBack()
+        #expect(h.presenter.log.suffix(2) == ["select 0", "armed"])
+    }
+
     // MARK: Window actions
 
     @Test func closingRemovesTheTileAndReleaseStaysPut() {

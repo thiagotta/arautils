@@ -41,6 +41,7 @@ final class SwitcherFeature {
         source.onChange = { [weak coordinator] in coordinator?.catalogDidChange() }
         keyboard.onTrigger = { [weak coordinator] direction, time in coordinator?.trigger(direction, pressedAt: time) }
         keyboard.onMove = { [weak coordinator] direction in coordinator?.move(direction) }
+        keyboard.onStepBack = { [weak coordinator] in coordinator?.stepBack() }
         keyboard.onMoveRows = { [weak coordinator] delta in coordinator?.moveRows(delta) }
         keyboard.onCancel = { [weak coordinator] in coordinator?.cancel() }
         keyboard.onAction = { [weak coordinator] action in coordinator?.act(action) }

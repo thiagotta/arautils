@@ -15,7 +15,7 @@ Requirements: macOS 26 on Apple Silicon. Built with Swift 6 and Swift Package Ma
 |---|---|
 | ⌥⇥ | Switch to the previous window (tap), or open the switcher (hold ⌥) |
 | ⇥ / → while holding ⌥ | Next window |
-| ⇧⇥ / ← while holding ⌥ | Previous window |
+| ⇧ / ⇧⇥ / ← while holding ⌥ | Previous window |
 | Release ⌥ | Switch to the selected window |
 | Escape | Cancel |
 | W, M, F while holding ⌥ | Close (with its tabs), minimise or make full screen the selected window |

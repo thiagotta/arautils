@@ -17,6 +17,10 @@ public final class SwitcherCoordinator {
         /// After the selected window goes and the next one takes its place, action keys are ignored
         /// for this long, so a quick second press cannot hit a window the user did not choose.
         public var settleInterval: TimeInterval = 0.3
+        /// A ⇥ this soon after ⇧ is the other half of ⇧⇥, not a step of its own.
+        public var shiftTabInterval: TimeInterval = 0.3
+        /// The two can also be reported in the opposite order, but then only just.
+        public var reversedShiftTabInterval: TimeInterval = 0.05
         public init() {}
     }
 
@@ -48,6 +52,10 @@ public final class SwitcherCoordinator {
     /// arm the ring again.
     private var latestRequest: [WindowID: Int] = [:]
     private var requestNumber = 0
+    /// When ⇧ last stepped back by itself, until a ⇥ has been counted towards it.
+    private var shiftStepAt: TimeInterval?
+    /// When ⇧⇥ last stepped back.
+    private var backwardTriggerAt: TimeInterval?
     /// Action keys are ignored until then.
     private var settledAt: TimeInterval = 0
     /// Counts sessions, so a thumbnail captured for an earlier session is not shown in this one.
@@ -82,11 +90,36 @@ public final class SwitcherCoordinator {
             self.pressedAt = min(pressedAt ?? scheduler.now, scheduler.now)
             catalog.requestRefresh()
         }
+        if machine.phase == .visible, direction == .backward {
+            let isSameStep = shiftStepAt.map { scheduler.now - $0 <= configuration.shiftTabInterval } ?? false
+            shiftStepAt = nil
+            if isSameStep {
+                span.end()
+                checkHold()
+                return
+            }
+            backwardTriggerAt = scheduler.now
+        } else {
+            shiftStepAt = nil
+        }
         let firstHasFocus = items.first.map { $0.id == focusedAtStart } ?? false
         run(.trigger(direction, itemCount: items.count, firstHasFocus: firstHasFocus))
         span.end()
         // A release that happened before this handler ran would otherwise be lost.
         checkHold()
+    }
+
+    /// ⇧ was pressed: step back at once, unless it belongs to a ⇧⇥ that was already counted.
+    /// Before the panel shows there is nothing to step through yet.
+    public func stepBack() {
+        guard machine.phase == .visible else { return }
+        let isCounted = backwardTriggerAt.map {
+            scheduler.now - $0 <= configuration.reversedShiftTabInterval
+        } ?? false
+        backwardTriggerAt = nil
+        guard !isCounted else { return }
+        shiftStepAt = scheduler.now
+        move(.backward)
     }
 
     public func move(_ direction: SwitcherMachine.Direction) {
@@ -231,6 +264,8 @@ public final class SwitcherCoordinator {
             asked = []
             latestRequest = [:]
             settledAt = 0
+            shiftStepAt = nil
+            backwardTriggerAt = nil
             showTimer?.cancel()
             pollTimer?.cancel()
             showTimer = nil

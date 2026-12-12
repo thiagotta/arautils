@@ -72,6 +72,8 @@ public final class MainScheduler: Scheduling {
 public final class SwitcherKeyboard: SessionInput {
     public var onTrigger: (@MainActor (SwitcherMachine.Direction, TimeInterval) -> Void)?
     public var onMove: (@MainActor (SwitcherMachine.Direction) -> Void)?
+    /// ⇧ went down during a session.
+    public var onStepBack: (@MainActor () -> Void)?
     /// ↑ (-1) or ↓ (+1).
     public var onMoveRows: (@MainActor (Int) -> Void)?
     public var onCancel: (@MainActor () -> Void)?
@@ -90,6 +92,7 @@ public final class SwitcherKeyboard: SessionInput {
     private var sessionKeys: [HotkeyCenter.Registration] = []
     private let repeater = KeyRepeater()
     private var watcher: ModifierWatcher?
+    private var isShiftDown = false
     private var wakeToken: NSObjectProtocol?
 
     public init() {}
@@ -120,7 +123,15 @@ public final class SwitcherKeyboard: SessionInput {
 
         let hold = self.hold
         let watcher = ModifierWatcher { [weak self] modifiers in
-            self?.onHoldChanged?(modifiers.contains(hold))
+            guard let self else { return }
+            let shiftWentDown = modifiers.contains(.shift) && !self.isShiftDown
+            self.isShiftDown = modifiers.contains(.shift)
+            self.onHoldChanged?(modifiers.contains(hold))
+            if shiftWentDown, !self.sessionKeys.isEmpty {
+                // A ⇥ still held down must not go on stepping forward.
+                self.repeater.stop()
+                self.onStepBack?()
+            }
         }
         watcher.start()
         self.watcher = watcher
@@ -147,6 +158,8 @@ public final class SwitcherKeyboard: SessionInput {
 
     public func sessionDidBegin() {
         guard sessionKeys.isEmpty else { return }
+        // Changes can be missed, and ⇧ held from opening backwards must not count as a press.
+        isShiftDown = ModifierWatcher.current.contains(.shift)
         func add(
             _ keyCode: UInt32, repeats: Bool = true, withCommand: Bool = false, _ action: @escaping @MainActor () -> Void
         ) {
