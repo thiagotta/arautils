@@ -85,6 +85,11 @@ enum SnapshotRunner {
                 print(url.path)
                 written += 1
             }
+            let iconURL = directory.appendingPathComponent("app-icon-\(suffix).png")
+            if renderAppIcon(appearance: appearance, to: iconURL) {
+                print(iconURL.path)
+                written += 1
+            }
         }
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
@@ -97,7 +102,7 @@ enum SnapshotRunner {
                 }
             }
         }
-        return written == cases.count * 2 + 14 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
+        return written == cases.count * 2 + 16 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
     }
 
     private static func settingsStates() -> [(String, AnyView)] {
@@ -200,14 +205,36 @@ enum SnapshotRunner {
         return write(host, appearance: appearance, to: url)
     }
 
-    /// The off icon, then the on icon, at menu bar size.
-    private static func renderMenuBarIcons(appearance: NSAppearance, to url: URL) -> Bool {
-        let host = WindowBackgroundView(frame: NSRect(x: 0, y: 0, width: 88, height: 24))
-        for (index, running) in [false, true].enumerated() {
-            let icon = NSImageView(frame: NSRect(x: 10 + index * 36, y: 0, width: 32, height: 24))
-            icon.image = MenuBarIcon.image(switcherRunning: running)
-            icon.contentTintColor = .labelColor
+    /// The app icon at the sizes of lists, the Dock and windows. The grey plate macOS may add to a
+    /// built app's icon does not show here.
+    private static func renderAppIcon(appearance: NSAppearance, to url: URL) -> Bool {
+        let host = WindowBackgroundView(frame: NSRect(x: 0, y: 0, width: 300, height: 144))
+        var x: CGFloat = 8
+        for side: CGFloat in [16, 32, 64, 128] {
+            let icon = NSImageView(frame: NSRect(x: x, y: 8, width: side, height: side))
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.image = NSApp.applicationIconImage
             host.addSubview(icon)
+            x += side + 12
+        }
+        return write(host, appearance: appearance, to: url)
+    }
+
+    /// The off icon, then the on icon, at menu bar size and four times as large.
+    private static func renderMenuBarIcons(appearance: NSAppearance, to url: URL) -> Bool {
+        let host = WindowBackgroundView(frame: NSRect(x: 0, y: 0, width: 260, height: 88))
+        for (index, running) in [false, true].enumerated() {
+            for (frame, scale) in [
+                (NSRect(x: 10 + index * 36, y: 32, width: 32, height: 24), CGFloat(1)),
+                (NSRect(x: 92 + index * 84, y: 8, width: 72, height: 72), 4),
+            ] {
+                let icon = NSImageView(frame: frame)
+                let image = MenuBarIcon.image(switcherRunning: running, in: URL(fileURLWithPath: "Resources"))
+                image?.size = NSSize(width: MenuBarIcon.size.width * scale, height: MenuBarIcon.size.height * scale)
+                icon.image = image
+                icon.contentTintColor = .labelColor
+                host.addSubview(icon)
+            }
         }
         return write(host, appearance: appearance, to: url)
     }

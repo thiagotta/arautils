@@ -102,4 +102,18 @@ Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. Whi
 
 ### Menu bar item
 
-Template SF Symbol: `rectangle.on.rectangle`, or `rectangle.on.rectangle.slash` while the switcher is off. Plain `NSMenu`: status lines when something needs attention, Settings… (⌘,), Permissions…, About AraUtils, Quit AraUtils (⌘Q).
+The macaw's head in one colour on an 18 pt canvas, crossed out while the switcher is off; the head does not move. A template image, so the menu bar chooses its colour. The line between head and beak is 0.7 pt and the one inside the beak 0.5 pt; thinner lines turn grey. Plain `NSMenu`: status lines when something needs attention, Settings… (⌘,), Permissions…, About AraUtils, Quit AraUtils (⌘Q).
+
+### Icons
+
+`Resources/IconArt.af` (Affinity) is the source, with one artboard per icon. The exported PDFs next to it are what ships, so building needs no Affinity:
+
+| Artboard | Exported as | Used for |
+|---|---|---|
+| `AppIcon` | `AppIcon.pdf` | `AppIcon.icns`, made by `swift scripts/make-app-icon.swift` |
+| `MenuBarIcon` | `MenuBarIcon.pdf` | Menu bar, switcher on |
+| `MenuBarIconOff` | `MenuBarIconOff.pdf` | Menu bar, switcher off |
+
+After changing the artwork, export the artboards as PDF under the same names and run the script. The menu bar artboards hold one black shape without a background; only its outline counts.
+
+App icon: a blue macaw (`#2748C4`) whose face is a yellow gear (`#FFC531`, eye `#151A33`), dark upper beak (`#262A35`), yellow lower beak, cream background (`#F6EFDD`). The `.icns` has no picture under 64 px, because macOS 26 puts those on a grey plate. The macaw stands for AraUtils as a whole; a utility keeps its own symbol, such as `rectangle.on.rectangle` for the window switcher.

@@ -2,21 +2,22 @@ import AppKit
 import AraPlatform
 import Combine
 
-/// How the menu bar icon shows whether the switcher is on.
+/// The macaw's head in the menu bar, crossed out while the switcher is off.
 enum MenuBarIcon {
-    static func symbol(switcherRunning: Bool) -> String {
-        switcherRunning ? "rectangle.on.rectangle" : "rectangle.on.rectangle.slash"
-    }
+    static let size = NSSize(width: 18, height: 18)
 
     static func description(switcherRunning: Bool) -> String {
         switcherRunning ? "AraUtils" : "AraUtils: window switching is off"
     }
 
-    static func image(switcherRunning: Bool) -> NSImage? {
-        let image = NSImage(
-            systemSymbolName: symbol(switcherRunning: switcherRunning),
-            accessibilityDescription: description(switcherRunning: switcherRunning)
-        )
+    /// Snapshots and tests run outside the app bundle and say where the pictures are.
+    static func image(switcherRunning: Bool, in directory: URL? = Bundle.main.resourceURL) -> NSImage? {
+        let name = switcherRunning ? "MenuBarIcon" : "MenuBarIconOff"
+        // An item without a picture would be invisible, so a symbol stands in for a missing file.
+        let image = directory.flatMap { NSImage(contentsOf: $0.appendingPathComponent("\(name).pdf")) }
+            ?? NSImage(systemSymbolName: switcherRunning ? "rectangle.on.rectangle" : "rectangle.on.rectangle.slash", accessibilityDescription: nil)
+        image?.size = size
+        image?.accessibilityDescription = description(switcherRunning: switcherRunning)
         image?.isTemplate = true
         return image
     }

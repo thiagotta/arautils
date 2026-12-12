@@ -36,7 +36,7 @@ mkdir -p "$staged/Contents/MacOS" "$staged/Contents/Helpers" "$staged/Contents/R
 cp "$products/AraUtils" "$staged/Contents/MacOS/AraUtils"
 cp "$products/arautils-guard" "$staged/Contents/Helpers/arautils-guard"
 cp Resources/Info.plist "$staged/Contents/Info.plist"
-cp Resources/AppIcon.icns "$staged/Contents/Resources/AppIcon.icns"
+cp Resources/AppIcon.icns Resources/MenuBarIcon.pdf Resources/MenuBarIconOff.pdf "$staged/Contents/Resources/"
 
 # codesign waits for a keychain dialog when it may not use the key freely; do not wait forever.
 sign() {
