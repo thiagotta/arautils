@@ -14,7 +14,7 @@ public enum KeyboardLayout {
     /// Positions on a US keyboard, used when the layout cannot be read.
     private static let fallback: [Character: UInt32] = [
         "w": UInt32(kVK_ANSI_W), "m": UInt32(kVK_ANSI_M), "f": UInt32(kVK_ANSI_F), "h": UInt32(kVK_ANSI_H),
-        "q": UInt32(kVK_ANSI_Q),
+        "q": UInt32(kVK_ANSI_Q), "s": UInt32(kVK_ANSI_S),
     ]
 
     /// The key code that types this lowercase letter without modifiers.

@@ -19,6 +19,10 @@ public enum Tokens {
     public enum Typeface {
         public static var tileTitle: NSFont { .systemFont(ofSize: 12, weight: .medium) }
         public static var desktopNumber: NSFont { .monospacedDigitSystemFont(ofSize: 11, weight: .bold) }
+        /// The address under a tab's title, and notes.
+        public static var caption: NSFont { .systemFont(ofSize: 11, weight: .regular) }
+        public static var section: NSFont { .systemFont(ofSize: 11, weight: .semibold) }
+        public static var search: NSFont { .systemFont(ofSize: 17, weight: .regular) }
         public static var empty: NSFont { .systemFont(ofSize: 13, weight: .regular) }
     }
 
@@ -33,6 +37,7 @@ public enum Tokens {
         public static var controlMinimize: NSColor { .systemYellow }
         public static var controlFullscreen: NSColor { .systemGreen }
         public static var controlSymbol: NSColor { NSColor(white: 0, alpha: 0.7) }
+        public static var fieldFill: NSColor { .labelColor.withAlphaComponent(0.08) }
         public static var placeholderFill: NSColor { .labelColor.withAlphaComponent(0.06) }
         /// The same in light and dark: badges sit on window pictures, whose colours follow the
         /// window rather than the system appearance.

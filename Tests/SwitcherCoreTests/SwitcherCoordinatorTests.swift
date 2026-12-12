@@ -1,3 +1,4 @@
+import AraCore
 import CoreGraphics
 import Foundation
 import Testing
@@ -26,6 +27,12 @@ import Testing
     func update(_ window: WindowSnapshot, at index: Int) { log.append("update \(index) \(window.state.map { "\($0)" } ?? "normal")") }
     func setArmed(_ isArmed: Bool) { log.append(isArmed ? "armed" : "disarmed") }
     func dismiss() { log.append("dismiss") }
+    func beginSearch(held: Modifiers, includesTabs: Bool) { log.append("search \(held.symbols)\(includesTabs ? " tabs" : "")") }
+    func show(_ results: SearchResults, selection: Int?, afterRemoval: Bool) {
+        let found = results.windows.map { "\($0.window.id.raw)" } + results.tabs.map { "\"\($0.tab.title)\"" }
+        log.append("show [\(found.joined(separator: ", "))] sel=\(selection.map(String.init) ?? "nil")\(afterRemoval ? " removed" : "")")
+    }
+    func offerTabs(of browsers: [String]) { log.append("offer \(browsers)") }
 }
 
 @MainActor private final class FakeThumbnails: ThumbnailProviding {
@@ -69,6 +76,31 @@ import Testing
     }
 }
 
+@MainActor private final class FakeTabs: BrowserTabProviding {
+    var asked: [[UInt32]] = []
+    var cancels = 0
+    var opened: [String] = []
+    var deliver: (@MainActor (Int32, [BrowserTab]) -> Void)?
+    var undecided: (@MainActor ([String]) -> Void)?
+    func load(
+        _ windows: [WindowSnapshot], deliver: @escaping @MainActor (Int32, [BrowserTab]) -> Void,
+        undecided: @escaping @MainActor ([String]) -> Void
+    ) {
+        asked.append(windows.map(\.id.raw))
+        self.deliver = deliver
+        self.undecided = undecided
+    }
+    func cancelLoading() { cancels += 1 }
+    func open(_ tab: BrowserTab, raisesWindow: Bool) { opened.append(tab.title + (raisesWindow ? " raised" : "")) }
+
+    static func tab(_ title: String, _ address: String = "x.org", window: UInt32?, pid: Int32 = 1, at position: Int = 2) -> BrowserTab {
+        BrowserTab(
+            pid: pid, browserName: "Safari", bundleID: "com.apple.Safari", browserWindow: .number(Int32(window ?? 0)),
+            window: window.map(WindowID.init), position: position, title: title, address: address
+        )
+    }
+}
+
 @MainActor private final class FakeInput: SessionInput {
     var isHoldDown = true
     var began = 0
@@ -79,6 +111,11 @@ import Testing
         self.scope = scope
     }
     func sessionDidEnd() { ended += 1 }
+    var searches = 0
+    func searchDidBegin() -> Modifiers {
+        searches += 1
+        return isHoldDown ? .option : []
+    }
 }
 
 @MainActor final class FakeScheduler: Scheduling {
@@ -142,6 +179,7 @@ import Testing
     let scheduler = FakeScheduler()
     let thumbnails = FakeThumbnails()
     let actions = FakeActions()
+    let tabs = FakeTabs()
     let coordinator: SwitcherCoordinator
 
     init(windows: [UInt32] = [1, 2, 3], focused: UInt32? = 1, thumbnailsEnabled: Bool = false) {
@@ -150,7 +188,7 @@ import Testing
         catalog.focusedWindow = focused.map(WindowID.init)
         coordinator = SwitcherCoordinator(
             catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actions, screens: screens
+            thumbnails: thumbnails, actions: actions, screens: screens, tabs: tabs
         )
     }
 
@@ -795,5 +833,223 @@ import Testing
         h.coordinator.catalogDidChange()
         h.thumbnails.deliver?(WindowID(3), FakeThumbnails.image())
         #expect(!h.presenter.log.contains("thumbnail 3"))
+    }
+}
+
+@MainActor @Suite struct SwitcherSearchTests {
+    /// A search in an open switcher; ⌥ is let go.
+    private func searching(windows: [UInt32] = [1, 2, 3]) -> Harness {
+        let h = Harness(windows: windows)
+        h.show()
+        h.coordinator.beginSearch()
+        h.input.isHoldDown = false
+        h.release()
+        h.presenter.log = []
+        return h
+    }
+
+    @Test func searchingOutlivesTheModifier() {
+        let h = Harness()
+        h.show()
+        h.coordinator.beginSearch()
+        h.input.isHoldDown = false
+        h.release()
+        h.scheduler.advance(by: 1)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "search ⌥ tabs"])
+        #expect(h.coordinator.isSessionOpen && h.focuser.focused.isEmpty)
+        #expect(h.scheduler.pendingCount == 0, "nobody watches the modifier any more")
+        h.coordinator.confirm()
+        #expect(h.focuser.focused == [2])
+        #expect(h.presenter.log.last == "dismiss" && h.input.ended == 1)
+    }
+
+    @Test func searchingBeforeThePanelShowsIt() {
+        let h = Harness()
+        h.coordinator.trigger(.forward)
+        h.coordinator.beginSearch()
+        h.scheduler.advance(by: 1)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "search ⌥ tabs"])
+    }
+
+    @Test func searchingFromTheMenuNeedsNoModifier() {
+        let h = Harness()
+        h.input.isHoldDown = false
+        h.coordinator.openSearch()
+        h.scheduler.advance(by: 1)
+        #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "search  tabs"])
+        #expect(h.coordinator.isSessionOpen && h.focuser.focused.isEmpty)
+        h.coordinator.cancel()
+        #expect(!h.coordinator.isSessionOpen && h.focuser.focused.isEmpty)
+    }
+
+    @Test func typingSelectsTheBestAndReturnGoesThere() {
+        let h = searching()
+        h.coordinator.searchTextChanged("w3")
+        h.coordinator.searchTextChanged("w3 ")
+        #expect(h.presenter.log == ["show [3] sel=0"], "a space changes nothing")
+        h.coordinator.confirm()
+        #expect(h.focuser.focused == [3])
+    }
+
+    @Test func clearingTheTextBringsBackTheListAndItsSelection() {
+        let h = searching()
+        h.coordinator.searchTextChanged("w3")
+        h.coordinator.searchTextChanged("")
+        #expect(h.presenter.log.last == "show [1, 2, 3] sel=1")
+    }
+
+    @Test func clearingTheTextComesBackToWhatWasChosenBeforeIt() {
+        let h = searching()
+        h.coordinator.move(.forward)
+        h.coordinator.searchTextChanged("w1")
+        h.coordinator.searchTextChanged("")
+        #expect(h.presenter.log.last == "show [1, 2, 3] sel=2")
+    }
+
+    @Test func tabsThatMayBelongToAWindowLeftOutAreNotFound() {
+        let h = Harness()
+        h.catalog.orderedWindows[2].isMinimized = true
+        h.coordinator.configuration.filter.showsMinimized = false
+        h.show()
+        h.coordinator.beginSearch()
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: nil)])
+        h.coordinator.searchTextChanged("news")
+        #expect(h.presenter.log.last == "show [] sel=nil")
+    }
+
+    @Test func nothingFoundAndReturnDoesNothing() {
+        let h = searching()
+        h.coordinator.searchTextChanged("zzz")
+        h.coordinator.confirm()
+        #expect(h.presenter.log == ["show [] sel=nil"] && h.coordinator.isSessionOpen)
+        h.coordinator.searchTextChanged("w")
+        #expect(h.presenter.log.last == "show [1, 2, 3] sel=0")
+    }
+
+    @Test func rowsThenNeighboursAndTheShortcutSteps() {
+        let h = searching()
+        h.presenter.rowTargets[1 * 10 + 1] = 2
+        h.coordinator.moveRows(1)
+        h.coordinator.moveRows(1) // no row below: the next result, which is the first
+        h.coordinator.trigger(.forward)
+        h.coordinator.move(.backward)
+        h.coordinator.stepBack() // ⇧ is for capitals now
+        #expect(h.presenter.log == ["select 2", "select 0", "select 1", "select 0"])
+        #expect(h.coordinator.isSessionOpen)
+    }
+
+    @Test func tabsAreAskedForOnlyByASearch() {
+        let h = Harness()
+        h.show()
+        h.coordinator.trigger(.forward)
+        h.release()
+        #expect(h.tabs.asked.isEmpty)
+        let other = searching()
+        #expect(other.tabs.asked == [[1, 2, 3]])
+        other.coordinator.cancel()
+        #expect(other.tabs.cancels == 1)
+    }
+
+    @Test func tabsCanBeSwitchedOff() {
+        let h = Harness()
+        h.coordinator.configuration.findsTabs = false
+        h.show()
+        h.coordinator.beginSearch()
+        #expect(h.tabs.asked.isEmpty && h.presenter.log.last == "search ⌥")
+    }
+
+    @Test func lateTabsAreAddedWithoutMovingTheSelection() {
+        let h = searching()
+        h.coordinator.searchTextChanged("w")
+        h.coordinator.move(.forward)
+        h.tabs.deliver?(1, [FakeTabs.tab("W", window: 3)])
+        #expect(h.presenter.log.last == "show [1, 2, 3, \"W\"] sel=1")
+    }
+
+    @Test func lateTabsAreSelectedWhenThereWasNothing() {
+        let h = searching()
+        h.coordinator.searchTextChanged("news")
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: 3)])
+        #expect(h.presenter.log == ["show [] sel=nil", "show [\"News\"] sel=0"])
+    }
+
+    @Test func tabsBeforeAnyTextChangeNothing() {
+        let h = searching()
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: 3)])
+        #expect(h.presenter.log.isEmpty)
+    }
+
+    @Test func choosingATabFocusesItsWindow() {
+        let h = searching()
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: 3)])
+        h.coordinator.searchTextChanged("news")
+        h.coordinator.confirm()
+        #expect(h.tabs.opened == ["News"] && h.focuser.focused == [3])
+        #expect(h.presenter.log.dropFirst().first == "dismiss", "the keyboard goes back first")
+    }
+
+    @Test func choosingATabOfTheWindowInFrontOnlyChangesTabs() {
+        let h = searching()
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: 1)])
+        h.coordinator.searchTextChanged("news")
+        h.coordinator.confirm()
+        #expect(h.tabs.opened == ["News"] && h.focuser.focused.isEmpty)
+    }
+
+    @Test func aTabOfAnUnknownWindowIsRaisedByItsBrowser() {
+        let h = searching()
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: nil)])
+        h.coordinator.searchTextChanged("news")
+        h.coordinator.pointerActivated(0)
+        #expect(h.tabs.opened == ["News raised"] && h.focuser.focused.isEmpty)
+    }
+
+    @Test func tabsOfWindowsLeftOutAreNotFound() {
+        let h = Harness()
+        h.catalog.orderedWindows[2].isMinimized = true
+        h.coordinator.configuration.filter.showsMinimized = false
+        h.show()
+        h.coordinator.beginSearch()
+        #expect(h.tabs.asked == [[1, 2, 3]], "all windows of the browser, to tell them apart")
+        h.tabs.deliver?(1, [FakeTabs.tab("News", window: 3), FakeTabs.tab("Newer", window: 2), FakeTabs.tab("Newest", window: 1)])
+        h.coordinator.searchTextChanged("new")
+        #expect(h.presenter.log.last == "show [\"Newest\", \"Newer\"] sel=0", "in the order of their windows")
+    }
+
+    @Test func aWindowThatClosesLeavesTheResults() {
+        let h = searching()
+        h.coordinator.searchTextChanged("w")
+        h.coordinator.move(.forward)
+        h.close(2)
+        #expect(h.presenter.log.last == "show [1, 3] sel=1 removed")
+        h.close(1)
+        #expect(h.presenter.log.last == "show [3] sel=0 removed")
+        h.coordinator.confirm()
+        #expect(h.focuser.focused == [3])
+    }
+
+    @Test func windowButtonsActOnResultsAndReturnStillSwitches() {
+        let h = searching()
+        h.tabs.deliver?(1, [FakeTabs.tab("W3", window: 2)])
+        h.coordinator.searchTextChanged("w3")
+        h.coordinator.act(.minimize, at: 0)
+        h.coordinator.act(.close, at: 1) // a tab
+        #expect(h.actions.performed == ["minimize 3"])
+        h.catalog.orderedWindows[2].isMinimized = true
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.last == "update 0 minimized")
+        h.coordinator.confirm()
+        #expect(h.focuser.focused == [3])
+    }
+
+    @Test func undecidedBrowsersAreOfferedOnlyWhileSearching() {
+        let h = searching()
+        h.tabs.undecided?(["Safari"])
+        #expect(h.presenter.log == ["offer [\"Safari\"]"])
+        h.coordinator.cancel()
+        h.show()
+        h.tabs.undecided?(["Safari"])
+        h.tabs.deliver?(1, [])
+        #expect(h.presenter.log.filter { $0.hasPrefix("offer") }.count == 1)
     }
 }

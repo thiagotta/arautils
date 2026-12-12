@@ -22,6 +22,8 @@ public struct SwitcherSettings: Equatable, Sendable {
     public var exceptions: [AppException] = []
     public var size = Size.medium
     public var showDelay: TimeInterval = 0.1
+    /// Whether searching finds browser tabs as well as windows.
+    public var findsTabs = true
 
     public init() {}
 
@@ -41,6 +43,7 @@ public struct SwitcherSettings: Equatable, Sendable {
         static let otherDesktops = "switcher.shows.otherDesktops"
         static let size = "switcher.size"
         static let showDelay = "switcher.showDelay"
+        static let findsTabs = "switcher.search.browserTabs"
     }
 
     public init(reading value: (String) -> Any?) {
@@ -60,6 +63,7 @@ public struct SwitcherSettings: Equatable, Sendable {
         filter.showsMinimized = value(Key.minimized) as? Bool ?? filter.showsMinimized
         filter.showsHiddenApps = value(Key.hidden) as? Bool ?? filter.showsHiddenApps
         filter.showsOtherDesktops = value(Key.otherDesktops) as? Bool ?? filter.showsOtherDesktops
+        findsTabs = value(Key.findsTabs) as? Bool ?? findsTabs
         size = (value(Key.size) as? String).flatMap(Size.init) ?? size
         if let delay = value(Key.showDelay) as? Double, let known = Self.showDelays.first(where: { abs($0 - delay) < 0.001 }) {
             showDelay = known
@@ -70,6 +74,7 @@ public struct SwitcherSettings: Equatable, Sendable {
         var values: [String: Any] = [
             Key.exceptions: exceptions.map(\.stored), Key.minimized: filter.showsMinimized, Key.hidden: filter.showsHiddenApps,
             Key.otherDesktops: filter.showsOtherDesktops, Key.size: size.rawValue, Key.showDelay: showDelay,
+            Key.findsTabs: findsTabs,
         ]
         for scope in SwitcherScope.allCases {
             let key = Key.shortcut(scope), shortcut = shortcuts[scope]

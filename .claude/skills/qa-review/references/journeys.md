@@ -62,3 +62,14 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 1. Add a shortcut for the active app, press it in an app with three windows and in one with one window. → Only that app's windows; nothing changes with one.
 2. With two displays, use the one for this screen on each.
 3. Leave an app's windows out, then turn shortcuts off in it instead. → Its windows go; then the shortcuts reach that app, the menu says so, and they work again in the next app.
+
+## Search
+
+1. In a text editor, hold ⌥, press ⇥ and S, let go, type. → The field appears, no tile moves, and every letter is in the field, none in the editor.
+2. Type quickly with ⌥ still down. → Plain letters.
+3. Return on a window, then type. → It has the focus. Again with Escape, with a click outside and with ⌘⇥: the editor has the keyboard, at the same place.
+4. Type half a browser tab's title, then part of its address. → The tab is found; Return shows that tab in that window. With two browser windows, a minimised one and one on another desktop.
+5. Search with a browser never allowed. → The note, one prompt naming AraUtils after Allow…, then its tabs. Refuse: no note any more, and the settings say so.
+6. ⌘Q, ⌘W, ⌘A, ⌘V while searching. → Nothing closes; the last two edit.
+7. An input method (Japanese, or ´ then e). → Return and arrows belong to it while it is composing.
+8. Switch windows without searching, then read the log. → No browser was asked.

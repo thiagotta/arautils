@@ -37,6 +37,12 @@ public struct SwitcherMachine: Equatable, Sendable {
         case act(WindowAction, at: Int?)
         /// An action on the window at this index had no effect.
         case actionHadNoEffect(at: Int)
+        /// Start searching: from now on the hold modifier no longer matters.
+        case beginSearch
+        /// The search found something else. Indices now count these results.
+        case resultsChanged(count: Int, selection: Int?)
+        /// Return while searching.
+        case confirm
     }
 
     public enum Effect: Equatable, Sendable {
@@ -54,6 +60,8 @@ public struct SwitcherMachine: Equatable, Sendable {
         case perform(WindowAction, at: Int)
         /// Show whether releasing the hold modifier will switch to the selection.
         case setArmed(Bool)
+        /// Put a search field on the panel, which is on screen, and give it the keyboard.
+        case beginSearch
         /// The session closed: hide the panel, release session keys, stop timers.
         case endSession
     }
@@ -64,6 +72,8 @@ public struct SwitcherMachine: Equatable, Sendable {
     /// Whether releasing the hold modifier switches to the selection. An action disarms it, so
     /// that a window just minimised is not brought straight back; choosing a window arms it.
     public private(set) var isArmed = true
+    /// Whether the user is searching. The session then ends only by choosing or cancelling.
+    public private(set) var isSearching = false
 
     public init() {}
 
@@ -93,6 +103,27 @@ public struct SwitcherMachine: Equatable, Sendable {
         case (.visible, .showDelayElapsed):
             return []
 
+        case (_, .beginSearch):
+            guard !isSearching else { return [] }
+            isSearching = true
+            let show: [Effect] = phase == .pending ? [.present(selection: selection)] : []
+            phase = .visible
+            return show + arm() + [.beginSearch]
+
+        case (_, .resultsChanged(let newCount, let newSelection)):
+            guard isSearching else { return [] }
+            count = max(0, newCount)
+            selection = newSelection.flatMap { (0..<count).contains($0) ? $0 : nil }
+            return []
+
+        case (_, .confirm):
+            guard isSearching, let chosen = selection else { return [] }
+            reset()
+            return [.commit(chosen), .endSession]
+
+        case (_, .holdReleased) where isSearching:
+            return []
+
         case (_, .holdReleased):
             let chosen = isArmed ? selection : nil
             reset()
@@ -114,7 +145,8 @@ public struct SwitcherMachine: Equatable, Sendable {
                 selection = index
                 effects.append(.select(index))
             }
-            if isArmed {
+            // While searching there is no release that could switch.
+            if isArmed, !isSearching {
                 isArmed = false
                 effects.append(.setArmed(false))
             }
@@ -161,6 +193,7 @@ public struct SwitcherMachine: Equatable, Sendable {
 
     private mutating func reset() {
         isArmed = true
+        isSearching = false
         phase = .idle
         count = 0
         selection = nil

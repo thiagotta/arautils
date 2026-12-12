@@ -60,7 +60,7 @@ While the session is open, each ⌥⇥ SHALL move the selection forward by one a
 - **THEN** C is selected
 
 ### Requirement: Release commits
-Releasing ⌥ while a session is open SHALL end the session and switch to the selected window, regardless of which app is frontmost and whether ⇧ is still held. After an action on a window, releasing ⌥ SHALL end the session without switching, until the selection is moved or the action turns out to have had no effect.
+Unless a search has started, releasing ⌥ while a session is open SHALL end the session and switch to the selected window, regardless of which app is frontmost and whether ⇧ is still held. After an action on a window, releasing ⌥ SHALL end the session without switching, until the selection is moved or the action turns out to have had no effect.
 
 #### Scenario: Commit
 - **WHEN** B is selected and the user releases ⌥
@@ -110,7 +110,7 @@ When the catalog is empty, summoning SHALL show the panel's empty state while �
 - **AND** releasing ⌥ closes it and changes nothing
 
 ### Requirement: Session keys exist only during a session
-The shortcuts for Escape, the arrow keys and the window actions SHALL be captured only while a session is open.
+The shortcuts for Escape, the arrow keys, the window actions and S SHALL be captured only while a session is open and no search has started.
 
 #### Scenario: Outside a session
 - **WHEN** no session is open and the user presses ⌥← in a text editor

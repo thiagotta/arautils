@@ -3,10 +3,12 @@ import AraCore
 import AraDesign
 import SwitcherCore
 
-/// A panel that floats above everything, joins every Space and never takes keyboard focus or
-/// activates the app, so the window the user is working in is untouched until they commit.
+/// A panel that floats above everything, joins every Space and never activates the app. It takes
+/// the keyboard only for a search, so the window the user is working in is untouched until they
+/// commit.
 private final class PassivePanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    var takesKeyboard = false
+    override var canBecomeKey: Bool { takesKeyboard }
     override var canBecomeMain: Bool { false }
 }
 
@@ -30,6 +32,10 @@ public final class SwitcherPanelController: SwitcherPresenting {
     /// the app behind it.
     private let shield: PassivePanel
     private var shieldTimer: Timer?
+    private let keyboard = SearchKeyboard()
+    /// The edge that stays while the results change, or nil when not searching.
+    private var searchTop: CGFloat?
+    private var focusTokens: [(NotificationCenter, NSObjectProtocol)] = []
 
     /// The pointer deliberately moved onto the tile at this index.
     public var onPointerMoved: ((Int) -> Void)?
@@ -39,6 +45,16 @@ public final class SwitcherPanelController: SwitcherPresenting {
     public var onAction: ((WindowAction, Int) -> Void)?
     /// A mouse button went down outside the panel.
     public var onClickOutside: (() -> Void)?
+    public var onSearchText: ((String) -> Void)?
+    public var onMove: ((SwitcherMachine.Direction) -> Void)?
+    /// ↑ (-1) or ↓ (+1) while searching.
+    public var onMoveRows: ((Int) -> Void)?
+    /// Return while searching.
+    public var onConfirm: (() -> Void)?
+    /// Escape while searching, or the keyboard went elsewhere.
+    public var onCancel: (() -> Void)?
+    /// The user wants to allow the browsers whose tabs are missing.
+    public var onAllowTabs: (() -> Void)?
 
     public init(icon: @escaping (Int32) -> NSImage?) {
         self.icon = icon
@@ -96,6 +112,99 @@ public final class SwitcherPanelController: SwitcherPresenting {
         panel.invalidateShadow()
         panel.orderFrontRegardless()
         announce()
+    }
+
+    // MARK: Search
+
+    /// For live checks.
+    public var hasKeyboard: Bool { panel.isKeyWindow }
+
+    /// Hands the panel a key press as if it had been typed. For live checks.
+    public func type(_ event: CGEvent) {
+        guard let typed = NSEvent(cgEvent: event), let key = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: typed.modifierFlags, timestamp: typed.timestamp,
+            windowNumber: panel.windowNumber, context: nil, characters: typed.characters ?? "",
+            charactersIgnoringModifiers: typed.charactersIgnoringModifiers ?? "", isARepeat: false, keyCode: typed.keyCode
+        ) else { return }
+        NSApp.sendEvent(key)
+    }
+
+    public func beginSearch(held: Modifiers, includesTabs: Bool) {
+        let visible = screen?.visibleFrame ?? panel.frame
+        let top = min(panel.frame.maxY + content.searchFieldSpace, visible.maxY)
+        // Down to the margin a panel full of windows leaves, too.
+        let bottom = visible.minY + visible.height * (1 - content.maximumHeightFraction) / 2
+        searchTop = top
+        resize(to: content.beginSearch(includesTabs: includesTabs, maximumHeight: top - bottom))
+
+        panel.takesKeyboard = true
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(content.searchField.field)
+        keyboard.start(in: panel, held: held)
+        startWatchingFocus()
+    }
+
+    public func show(_ results: SearchResults, selection: Int?, afterRemoval: Bool) {
+        guard searchTop != nil else { return }
+        // Another tile may now be under the pointer, which did not ask for it.
+        pointerGate = PointerGate(origin: NSEvent.mouseLocation)
+        let before = panel.frame
+        resize(to: content.show(results, selection: selection))
+        if afterRemoval { absorbDoubleClick(in: before) }
+        announce()
+    }
+
+    public func offerTabs(of browsers: [String]) {
+        guard searchTop != nil else { return }
+        resize(to: content.offerTabs(of: browsers))
+        announce(SearchNoteView.text(for: browsers) + " You can allow them in AraUtils' settings.", .medium)
+    }
+
+    /// Keeps the top edge and the middle.
+    private func resize(to size: CGSize) {
+        guard let searchTop else { return }
+        let origin = NSPoint(x: (panel.frame.midX - size.width / 2).rounded(), y: searchTop - size.height)
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.invalidateShadow()
+    }
+
+    private func startWatchingFocus() {
+        let lost: @Sendable (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.searchTop != nil else { return }
+                self.onCancel?()
+            }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        focusTokens = [
+            (.default, NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main, using: lost)),
+            (workspace, workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main, using: lost)),
+        ]
+    }
+
+    private func stopWatchingFocus() {
+        focusTokens.forEach { $0.0.removeObserver($0.1) }
+        focusTokens = []
+    }
+
+    private func endSearch() {
+        guard searchTop != nil else { return }
+        searchTop = nil
+        keyboard.stop()
+        panel.makeFirstResponder(nil)
+        panel.takesKeyboard = false
+        content.endSearch()
+    }
+
+    private func handle(_ command: SearchFieldView.Command) {
+        switch command {
+        case .up: onMoveRows?(-1)
+        case .down: onMoveRows?(1)
+        case .next: onMove?(.forward)
+        case .previous: onMove?(.backward)
+        case .confirm: onConfirm?()
+        case .cancel: onCancel?()
+        }
     }
 
     public func select(_ index: Int) {
@@ -158,7 +267,10 @@ public final class SwitcherPanelController: SwitcherPresenting {
 
     public func dismiss() {
         guard panel.isVisible else { return }
+        // Giving the keyboard back is no reason to cancel what is ending already.
+        stopWatchingFocus()
         panel.orderOut(nil)
+        endSearch()
         removeShield()
         stopWatchingClicks()
         content.releaseThumbnails()
@@ -193,6 +305,9 @@ public final class SwitcherPanelController: SwitcherPresenting {
         }
         content.onAction = { [weak self] action, index in self?.onAction?(action, index) }
         content.onActivate = { [weak self] index in self?.onPointerActivated?(index) }
+        content.onSearchText = { [weak self] text in self?.onSearchText?(text) }
+        content.onAllowTabs = { [weak self] in self?.onAllowTabs?() }
+        content.searchField.onCommand = { [weak self] command in self?.handle(command) }
     }
 
     /// Watches for clicks elsewhere, only while the panel is on screen. The clicks still reach
@@ -200,8 +315,15 @@ public final class SwitcherPanelController: SwitcherPresenting {
     private func startWatchingClicks() {
         guard clickMonitors.isEmpty else { return }
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onClickOutside?() }
+        let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] event in
+            let point = event.cgEvent?.location
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Input methods, accents and the keyboard on the screen have windows of their own,
+                // which help typing. Whoever else takes the keyboard ends the search by that.
+                if self.searchTop != nil, let point, Self.isOverlay(at: point) { return }
+                self.onClickOutside?()
+            }
         }
         // The global monitor does not see clicks on AraUtils' own windows.
         let ownWindows = NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
@@ -214,17 +336,30 @@ public final class SwitcherPanelController: SwitcherPresenting {
         clickMonitors = [elsewhere, ownWindows].compactMap { $0 }
     }
 
+    /// Whether the window at this point floats above ordinary ones.
+    private static func isOverlay(at point: CGPoint) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return SearchClicks.isOverlay(at: point, windows: list.compactMap { window in
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return (frame, window[kCGWindowLayer as String] as? Int ?? 0, window[kCGWindowAlpha as String] as? Double ?? 1)
+        })
+    }
+
     private func stopWatchingClicks() {
         clickMonitors.forEach(NSEvent.removeMonitor)
         clickMonitors = []
     }
 
-    /// The panel is never key, so VoiceOver would otherwise say nothing while the user cycles.
+    /// The tiles never have keyboard focus, so VoiceOver would otherwise say nothing while the user cycles.
     private func announce() {
-        guard NSWorkspace.shared.isVoiceOverEnabled, let text = content.selectionAnnouncement else { return }
+        if let text = content.selectionAnnouncement { announce(text, .high) }
+    }
+
+    private func announce(_ text: String, _ priority: NSAccessibilityPriorityLevel) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
-            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            userInfo: [.announcement: text, .priority: priority.rawValue]
         )
     }
 }

@@ -30,17 +30,19 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let permissions: Permissions
     private let status: SetupStatus
     private let settings: SettingsStore
+    private let search: () -> Void
     private let showSettings: () -> Void
     private let showPermissions: () -> Void
     private var subscription: AnyCancellable?
 
     init(
         permissions: Permissions, status: SetupStatus, settings: SettingsStore,
-        showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void
+        search: @escaping () -> Void, showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void
     ) {
         self.permissions = permissions
         self.status = status
         self.settings = settings
+        self.search = search
         self.showSettings = showSettings
         self.showPermissions = showPermissions
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -86,6 +88,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         if !lines.isEmpty { menu.addItem(.separator()) }
 
+        if status.isSwitcherRunning {
+            let search = item("Search Windows…", #selector(openSearch))
+            search.subtitle = "Or press S in the switcher"
+            menu.addItem(search)
+            menu.addItem(.separator())
+        }
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Permissions…", #selector(openPermissions)))
         menu.addItem(item("About AraUtils", #selector(openAbout)))
@@ -98,6 +106,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         item.target = self
         return item
     }
+
+    @objc private func openSearch() { search() }
 
     @objc private func openSettings() { showSettings() }
 

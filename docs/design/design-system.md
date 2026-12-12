@@ -29,6 +29,9 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 |---|---|---|
 | `type.tileTitle` | 12 medium | tile label |
 | `type.desktopNumber` | 11 bold, monospaced digits, white | number in the desktop badge |
+| `type.search` | 17 regular | search field |
+| `type.section` | 11 semibold, secondary colour | heading among results |
+| `type.caption` | 11 regular, secondary colour | address of a tab, notes in the panel |
 | `type.empty` | 13 regular, secondary colour | empty-state line |
 | `type.body` | 13 regular | windows, onboarding text |
 | `type.headline` | 13 semibold | onboarding row titles |
@@ -47,6 +50,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Brand | `#2748C4`, the blue of the app icon; same in light and dark |
 | Desktop badge fill | brand |
 | Hover fill | `labelColor` at 8% |
+| Field fill | `labelColor` at 8% |
 | Thumbnail placeholder fill | `labelColor` at 6% |
 | Hairline | `separatorColor`, 1 physical pixel |
 | Thumbnail outline | hairline, drawn on the edge of every thumbnail |
@@ -64,7 +68,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 
 ### HUD panel
 
-Borderless non-activating panel above all windows, centred on the screen with keyboard focus. Liquid Glass container (`NSGlassEffectView`, regular style) with `radius.panel`, `space.lg` padding and the system shadow. Under Reduce Transparency: opaque `windowBackgroundColor` with a hairline border. Never becomes the key window and never activates the app.
+Borderless non-activating panel above all windows, centred on the screen in use. Liquid Glass container (`NSGlassEffectView`, regular style) with `radius.panel`, `space.lg` padding and the system shadow. Under Reduce Transparency: opaque `windowBackgroundColor` with a hairline border. Never activates the app, and becomes the key window only for a search.
 
 ### Switcher tile
 
@@ -92,6 +96,14 @@ Window controls replace the state badge on the tile the pointer was moved onto: 
 
 The selection ring says what releasing the hold modifier does: accent colour when it switches to the window, grey when it does not, which is the case after an action on that window.
 
+### Search in the switcher
+
+A field of 36 pt, `radius.tile`, with a magnifier, above the tiles; the panel's top edge goes up by field and gap, so the tiles stay. Panel at least 640 pt wide. While typing, top edge, width and tile size stay and only the height follows the results, which start at the left. Tabs are rows of 44 pt below a heading: icon 24 pt, title, address. Selection as on tiles.
+
+What matched is bold and the rest of that text turns secondary. If the match would be cut off, the text starts with "…" shortly before it.
+
+A note below the results, outside what scrolls: one caption line and one small button.
+
 ### Onboarding / permission window
 
 Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` heading, one row per permission: status symbol (green `checkmark.circle.fill` or secondary `circle`), `type.headline` name, `type.body` reason in secondary colour, one trailing button. Every button that is still to be used is prominent; a finished row has a check mark and "Allowed" instead. Rows update live when a grant is detected. Advice that is not a missing step uses the same row with an orange `exclamationmark.triangle.fill` and a plain button.
@@ -104,7 +116,7 @@ Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. Whi
 
 ### Menu bar item
 
-The macaw's head in one colour on an 18 pt canvas, crossed out while the switcher is off; the head does not move. A template image, so the menu bar chooses its colour. The line between head and beak is 0.7 pt and the one inside the beak 0.5 pt; thinner lines turn grey. Plain `NSMenu`: status lines when something needs attention, Settings… (⌘,), Permissions…, About AraUtils, Quit AraUtils (⌘Q).
+The macaw's head in one colour on an 18 pt canvas, crossed out while the switcher is off; the head does not move. A template image, so the menu bar chooses its colour. The line between head and beak is 0.7 pt and the one inside the beak 0.5 pt; thinner lines turn grey. Plain `NSMenu`: status lines when something needs attention, Search Windows…, Settings… (⌘,), Permissions…, About AraUtils, Quit AraUtils (⌘Q).
 
 ### Icons
 

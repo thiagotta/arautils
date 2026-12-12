@@ -4,6 +4,7 @@ import AraDesign
 import AraPlatform
 import SwiftUI
 import SwitcherCore
+import SwitcherPlatform
 import UniformTypeIdentifiers
 
 /// What the settings are sorted into: the app itself, then one category per utility.
@@ -32,13 +33,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let tabs = SettingsTabs()
     private let recorder: ShortcutRecorder
     private let login: LoginItem
+    private let browsers: BrowserAccess
 
     init(
-        store: SettingsStore, recorder: ShortcutRecorder, login: LoginItem = LoginItem(),
+        store: SettingsStore, recorder: ShortcutRecorder, login: LoginItem = LoginItem(), browsers: BrowserAccess,
         showPermissions: @escaping () -> Void
     ) {
         self.recorder = recorder
         self.login = login
+        self.browsers = browsers
         for category in SettingsCategory.allCases {
             let page: NSViewController = switch category {
             case .general:
@@ -46,7 +49,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                     store: store, login: login, showPermissions: showPermissions, quit: { NSApp.terminate(nil) }
                 ))
             case .switcher:
-                Self.host(SwitcherSettingsView(store: store, recorder: recorder))
+                Self.host(SwitcherSettingsView(store: store, recorder: recorder, browsers: browsers))
             }
             page.title = category.title
             let item = NSTabViewItem(viewController: page)
@@ -86,6 +89,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show(_ category: SettingsCategory? = nil) {
         login.refresh()
         recorder.clear()
+        browsers.refresh()
+        browsers.startWatching()
         if let category { select(category) }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
@@ -99,9 +104,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         login.refresh()
         recorder.recheck()
+        browsers.refresh()
     }
     func windowDidResignKey(_ notification: Notification) { recorder.focusLost() }
-    func windowWillClose(_ notification: Notification) { recorder.cancel() }
+    func windowWillClose(_ notification: Notification) {
+        recorder.cancel()
+        browsers.stopWatching()
+    }
     @objc private func appResigned() { recorder.focusLost() }
 }
 
@@ -219,6 +228,7 @@ struct GeneralSettingsView: View {
 struct SwitcherSettingsView: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var recorder: ShortcutRecorder
+    @ObservedObject var browsers: BrowserAccess
     var maximumHeight = tallestPage
 
     var body: some View {
@@ -244,6 +254,7 @@ struct SwitcherSettingsView: View {
                     Text("Includes full-screen windows.")
                 }
             }
+            Section("Search") { BrowserTabRows(isOn: $store.switcher.findsTabs, browsers: browsers) }
             Section("Appearance") {
                 Picker("Size", selection: $store.switcher.size) {
                     Text("Small").tag(SwitcherSettings.Size.small)
@@ -266,6 +277,74 @@ struct SwitcherSettingsView: View {
 
     private static func title(forDelay delay: TimeInterval) -> String {
         delay == 0 ? "No delay" : "\(delay.formatted(.number.precision(.fractionLength(1)))) seconds"
+    }
+}
+
+/// Whether a search finds browser tabs, and which browsers may be asked for them.
+private struct BrowserTabRows: View {
+    @Binding var isOn: Bool
+    @ObservedObject var browsers: BrowserAccess
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text("Find browser tabs")
+            Text("By title and address, also in private windows. AraUtils does not save or send them.")
+        }
+        if isOn {
+            ForEach(browsers.entries) { entry in
+                LabeledContent {
+                    switch entry.permission {
+                    case .allowed:
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green).labelStyle(StatusLabelStyle())
+                    case .undecided:
+                        Button("Allow…") { browsers.allow([entry.bundleID]) }
+                            .disabled(browsers.isAsking)
+                            .accessibilityLabel("Allow finding tabs in \(entry.name)")
+                    case .refused:
+                        Button("Open Settings…") { browsers.openSystemSettings() }
+                    case .notRunning:
+                        Text("Not open").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    HStack(spacing: Tokens.Space.sm) {
+                        Image(nsImage: AppIcon.image(of: entry.bundleID)).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                        VStack(alignment: .leading) {
+                            Text(entry.name)
+                            switch entry.permission {
+                            case .refused:
+                                Text("Refused in System Settings, under Automation.").font(.callout).foregroundStyle(.secondary)
+                            case .notRunning:
+                                Text("Open it to see or change its access.").font(.callout).foregroundStyle(.secondary)
+                            case .allowed, .undecided:
+                                EmptyView()
+                            }
+                        }
+                    }
+                }
+            }
+            if browsers.entries.isEmpty {
+                Text("None of your browsers shares its tabs. Safari, Chrome, Brave, Edge, Vivaldi and Opera do.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// A coloured symbol beside a plain word, as in the setup window.
+    private struct StatusLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: Tokens.Space.xs) {
+                configuration.icon
+                configuration.title.foregroundStyle(Color.secondary)
+            }
+        }
+    }
+}
+
+@MainActor
+private enum AppIcon {
+    static func image(of bundleID: String) -> NSImage {
+        // Safari is reached through a link, whose icon has an arrow.
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.resolvingSymlinksInPath().path) }
+            ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }
 }
 
@@ -385,7 +464,7 @@ private struct ExceptionRows: View {
                     .accessibilityLabel("Remove the exception for \(exception.name)")
             } label: {
                 HStack(spacing: Tokens.Space.sm) {
-                    Image(nsImage: Self.icon(of: exception.bundleID)).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                    Image(nsImage: AppIcon.image(of: exception.bundleID)).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
                     Text(exception.name).lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -432,10 +511,5 @@ private struct ExceptionRows: View {
             guard let id = Bundle(url: url)?.bundleIdentifier else { continue }
             add(AppException(bundleID: id, name: FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")))
         }
-    }
-
-    private static func icon(of bundleID: String) -> NSImage {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) }
-            ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }
 }

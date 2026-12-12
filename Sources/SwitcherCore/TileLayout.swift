@@ -17,6 +17,14 @@ public struct TileMetrics: Equatable, Sendable {
     public var maxWidthFraction: CGFloat = 0.9
     public var maxHeightFraction: CGFloat = 0.8
     public var emptyPanelSize = CGSize(width: 280, height: 96)
+    public var searchFieldHeight: CGFloat = 36
+    /// While searching, the panel is at least this wide.
+    public var searchMinimumWidth: CGFloat = 640
+    public var sectionHeight: CGFloat = 28
+    public var tabRowHeight: CGFloat = 44
+    /// For a line that says there is nothing.
+    public var messageHeight: CGFloat = 64
+    public var noteHeight: CGFloat = 24
 
     public init() {}
 
@@ -148,5 +156,63 @@ public enum TileLayout {
             limit += 8
         }
         return greedy
+    }
+}
+
+public struct SearchLayoutResult: Equatable, Sendable {
+    /// Windows, then tabs, in content coordinates as in `TileLayoutResult`.
+    public var frames: [CGRect]
+    public var contentHeight: CGFloat
+    /// Where the heading of the tabs goes, if there are any.
+    public var sectionY: CGFloat?
+}
+
+/// Arranges search results in a panel that keeps its width and tile size while the user types.
+public enum SearchLayout {
+    /// - Parameters:
+    ///   - aspectRatios: one entry per window found, nil when unknown.
+    ///   - isFiltered: without anything to look for, the windows are arranged as they were before.
+    ///   - width: the width for the content.
+    public static func compute(
+        aspectRatios: [CGFloat?], tabCount: Int, isFiltered: Bool, width: CGFloat, slotHeight: CGFloat, metrics: TileMetrics
+    ) -> SearchLayoutResult {
+        guard !aspectRatios.isEmpty || tabCount > 0 else {
+            return SearchLayoutResult(frames: [], contentHeight: metrics.messageHeight, sectionY: nil)
+        }
+        var frames: [CGRect] = []
+        var y: CGFloat = 0
+        if !aspectRatios.isEmpty {
+            if isFiltered {
+                var x: CGFloat = 0
+                let height = metrics.tileHeight(slotHeight: slotHeight)
+                for aspect in aspectRatios {
+                    let tileWidth = metrics.tileWidth(aspect: aspect, slotHeight: slotHeight)
+                    if x > 0, x + tileWidth > width {
+                        x = 0
+                        y += height + metrics.tileGap
+                    }
+                    frames.append(CGRect(x: x, y: y, width: tileWidth, height: height))
+                    x += tileWidth + metrics.tileGap
+                }
+                y += height
+            } else {
+                var fixed = metrics
+                fixed.slotHeights = [slotHeight]
+                // As wide as the panel is now, so that nothing moves when the search starts.
+                let space = CGSize(width: (width + 2 * metrics.panelPadding + 1) / metrics.maxWidthFraction, height: .greatestFiniteMagnitude)
+                let layout = TileLayout.compute(aspectRatios: aspectRatios, visibleSize: space, metrics: fixed)
+                let offset = ((width - layout.contentSize.width) / 2).rounded()
+                frames = layout.frames.map { $0.offsetBy(dx: offset, dy: 0) }
+                y = layout.contentSize.height
+            }
+        }
+        guard tabCount > 0 else { return SearchLayoutResult(frames: frames, contentHeight: y, sectionY: nil) }
+        let sectionY = frames.isEmpty ? 0 : y + metrics.tileGap
+        y = sectionY + metrics.sectionHeight
+        for _ in 0..<tabCount {
+            frames.append(CGRect(x: 0, y: y, width: width, height: metrics.tabRowHeight))
+            y += metrics.tabRowHeight
+        }
+        return SearchLayoutResult(frames: frames, contentHeight: y, sectionY: sectionY)
     }
 }

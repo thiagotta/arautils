@@ -41,6 +41,7 @@ enum SnapshotRunner {
         let scratch = directory.appendingPathComponent(".warmup.png")
         if let aqua = NSAppearance(named: .aqua) {
             _ = render(count: 16, selection: nil, thumbnails: false, appearance: aqua, to: scratch)
+            _ = render(count: 16, selection: nil, thumbnails: false, search: ("report", []), appearance: aqua, to: scratch)
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             try? FileManager.default.removeItem(at: scratch)
         }
@@ -55,6 +56,18 @@ enum SnapshotRunner {
                     severalDesktops: item.name.contains("spaces"),
                     showsControls: item.name.hasPrefix("controls"), isArmed: !item.name.hasPrefix("acted"),
                     size: item.name.hasPrefix("small") ? .small : item.name.hasPrefix("large") ? .large : .medium, appearance: appearance, to: url) {
+                    print(url.path)
+                    written += 1
+                }
+            }
+        }
+        for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { continue }
+            for item in searches {
+                let url = directory.appendingPathComponent("search-\(item.name)-\(suffix).png")
+                if render(
+                    count: item.count, selection: 1, thumbnails: item.pictures, search: (item.query, item.undecided), appearance: appearance, to: url
+                ) {
                     print(url.path)
                     written += 1
                 }
@@ -102,8 +115,15 @@ enum SnapshotRunner {
                 }
             }
         }
-        return written == cases.count * 2 + 16 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
+        return written == (cases.count + searches.count) * 2 + 16 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
     }
+
+    /// Searches among the fixtures. The browsers are those whose tabs are missing.
+    private static let searches: [(name: String, query: String, count: Int, pictures: Bool, undecided: [String])] = [
+        ("start-one", "", 1, true, []), ("start", "", 5, true, []), ("start-many", "", 40, true, ["Safari"]),
+        ("start-none", "", 0, true, []), ("windows", "in", 14, true, []), ("both", "report", 14, true, ["Safari", "Google Chrome"]),
+        ("tabs", "example", 14, true, []), ("icons", "re", 14, false, []), ("many", "a", 40, true, []), ("nothing", "xyzzy", 14, true, ["Safari"]),
+    ]
 
     private static func settingsStates() -> [(String, AnyView)] {
         func general(_ login: LoginItem = LoginItem(), icon: Bool = true) -> AnyView {
@@ -112,12 +132,12 @@ enum SnapshotRunner {
             return AnyView(GeneralSettingsView(store: store, login: login, showPermissions: {}, quit: {}))
         }
         func switcher(
-            _ recorder: ShortcutRecorder = ShortcutRecorder(), maximumHeight: CGFloat = 900,
+            _ recorder: ShortcutRecorder = ShortcutRecorder(), browsers: BrowserAccess = BrowserAccess(entries: allowedBrowsers), maximumHeight: CGFloat = 1200,
             _ change: (inout SwitcherSettings) -> Void = { _ in }
         ) -> AnyView {
             let store = SettingsStore(defaults: nil)
             change(&store.switcher)
-            return AnyView(SwitcherSettingsView(store: store, recorder: recorder, maximumHeight: maximumHeight))
+            return AnyView(SwitcherSettingsView(store: store, recorder: recorder, browsers: browsers, maximumHeight: maximumHeight))
         }
         // Offscreen there is no bundle with the guard in it.
         func withTakeover() -> ShortcutRecorder {
@@ -159,9 +179,23 @@ enum SnapshotRunner {
             ("switcher-conflict", switcher(recorder(withSystemShortcut: KeyCode.tab)) { $0.setShortcut(controlTab, for: .allWindows) }),
             ("switcher-contested", switcher(recorder(withSystemShortcut: KeyCode.leftArrow)) { $0.setShortcut(controlTab, for: .allWindows) }),
             ("switcher-off", switcher(recorderWhileOff())),
+            ("switcher-browsers", switcher(browsers: BrowserAccess(entries: browserStates))),
+            ("switcher-no-tabs", switcher { $0.findsTabs = false }),
+            ("switcher-no-browsers", switcher(browsers: BrowserAccess())),
             ("switcher-small-display", switcher(maximumHeight: 420)),
         ]
     }
+
+    private static let allowedBrowsers: [BrowserAccess.Entry] = [
+        .init(bundleID: "com.google.Chrome", name: "Google Chrome", permission: .allowed),
+        .init(bundleID: "com.apple.Safari", name: "Safari", permission: .allowed),
+    ]
+    private static let browserStates: [BrowserAccess.Entry] = [
+        .init(bundleID: "com.brave.Browser", name: "Brave Browser", permission: .notRunning),
+        .init(bundleID: "com.google.Chrome", name: "Google Chrome", permission: .refused),
+        .init(bundleID: "org.chromium.Chromium", name: "Chromium", permission: .undecided),
+        .init(bundleID: "com.apple.Safari", name: "Safari", permission: .allowed),
+    ]
 
     private static func recorderWhileOff() -> ShortcutRecorder {
         let recorder = ShortcutRecorder()
@@ -172,7 +206,7 @@ enum SnapshotRunner {
     /// The whole window with its tabs, at each category.
     private static func renderSettingsWindow(appearance: NSAppearance, suffix: String, in directory: URL) -> Int {
         let controller = SettingsWindowController(
-            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), showPermissions: {}
+            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(entries: allowedBrowsers), showPermissions: {}
         )
         controller.window.appearance = appearance
         var written = 0
@@ -274,14 +308,24 @@ enum SnapshotRunner {
     }
 
     private static func render(count: Int, selection: Int?, thumbnails: Bool, severalDesktops: Bool = false,
-        showsControls: Bool = false, isArmed: Bool = true, size tileSize: SwitcherSettings.Size = .medium, appearance: NSAppearance, to url: URL) -> Bool {
+        showsControls: Bool = false, isArmed: Bool = true, size tileSize: SwitcherSettings.Size = .medium,
+        search: (query: String, undecided: [String])? = nil, appearance: NSAppearance, to url: URL) -> Bool {
         let content = SwitcherContentView(backgroundStyle: .opaque, metrics: TileMetrics(size: tileSize), icon: SwitcherFixtures.icon)
         let windows = severalDesktops ? SwitcherFixtures.windowsOnSeveralDesktops(count) : SwitcherFixtures.windows(count)
-        let size = content.show(
+        var size = content.show(
             items: windows, selection: selection,
             thumbnails: thumbnails ? SwitcherFixtures.thumbnails(for: windows) : nil, visibleSize: screen
         )
         content.setArmed(isArmed)
+        if let search {
+            size = content.beginSearch(includesTabs: true, maximumHeight: (screen.height + size.height) / 2 + content.searchFieldSpace - screen.height * 0.1)
+            if !search.query.isEmpty {
+                let results = WindowSearch.run(search.query, windows: windows, tabs: SwitcherFixtures.tabs)
+                content.setSearchText(search.query)
+                size = content.show(results, selection: results.best)
+            }
+            if !search.undecided.isEmpty { size = content.offerTabs(of: search.undecided) }
+        }
         if showsControls { content.showControls(on: selection) }
 
         let canvasFrame = NSRect(x: 0, y: 0, width: size.width + 2 * margin, height: size.height + 2 * margin)

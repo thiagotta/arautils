@@ -27,3 +27,12 @@ public struct PointerGate: Equatable, Sendable {
         return isOpen
     }
 }
+
+/// Tells clicks that help typing from clicks that leave a search.
+public enum SearchClicks {
+    /// Whether the topmost window at a point floats above ordinary windows.
+    /// - Parameter windows: front to back.
+    public static func isOverlay(at point: CGPoint, windows: [(frame: CGRect, layer: Int, alpha: Double)]) -> Bool {
+        (windows.first { $0.alpha > 0 && $0.frame.contains(point) }?.layer ?? 0) > 0
+    }
+}

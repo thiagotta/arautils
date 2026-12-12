@@ -24,6 +24,7 @@ Hold ⌥, press ⇥, let go: you are in the window you wanted. Not just the app,
 
 - **Every window, most recent first**, with minimised and hidden ones and those on other desktops.
 - **Pictures, not guesses.** See each window before you switch to it.
+- **Type to find it.** Windows by name, and browser tabs by title or address.
 - **Tidy up on the way.** Close, minimise, hide or quit from the keyboard or with the pointer.
 - **Yours to adjust.** Pick the shortcuts, the size and which windows appear.
 

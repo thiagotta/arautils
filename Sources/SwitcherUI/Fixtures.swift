@@ -94,7 +94,26 @@ public enum SwitcherFixtures {
         }
     }
 
+    /// Tabs of made-up pages, in the browser that stands at the end of the apps.
+    public static let tabs: [BrowserTab] = [
+        ("Release notes — Example Project", "https://www.example.com/project/releases"),
+        ("Reports", "https://reports.example.org/quarterly/2026?view=summary&section=all"),
+        ("A report with a very long title that goes on well past the width of the panel, to see where it is cut off", "https://news.example.net/2026/12/a-report-with-a-very-long-address/that-does-not-fit-either/because-it-goes-on-and-on-and-on"),
+        ("", "https://example.com/report"),
+        ("日本語のページ report", "https://example.jp/"),
+        ("Weather", "https://weather.example.com/report/today"),
+    ].enumerated().map { index, page in
+        BrowserTab(
+            pid: Int32(apps.count), browserName: "Safari", bundleID: "com.apple.Safari", browserWindow: .number(1), window: nil,
+            position: index + 1, title: page.0, address: page.1
+        )
+    }
+
     @MainActor public static func icon(pid: Int32) -> NSImage? {
+        if Int(pid) == apps.count {
+            let browser = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")?.resolvingSymlinksInPath()
+            return browser.map { NSWorkspace.shared.icon(forFile: $0.path) }
+        }
         let app = apps[Int(pid) % apps.count]
         return NSWorkspace.shared.icon(forFile: app.path)
     }

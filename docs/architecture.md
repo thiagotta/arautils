@@ -31,9 +31,9 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 | `AraDesign` | `Tokens` (spacing, radii, type, motion), glass container view | snapshots |
 | `AraPlatform` | `HotkeyCenter` (Carbon), `ModifierWatcher` (event tap + polling), `KeyboardLayout`, `KeyNames`, `SystemShortcuts`, `ShortcutTakeover`, `GuardProcess`, `Permissions`, `PrivateSymbols` | unit tests for the takeover; otherwise live |
 | `arautils-guard` | A helper in the bundle that gives shortcuts of macOS back when AraUtils ends in any way | live check |
-| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, boundary protocols | unit tests (the bulk of the suite) |
-| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache` | live |
-| `SwitcherUI` | `SwitcherPanelController`, `TileView`, fixtures | snapshot gallery |
+| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SearchLayout`, `WindowSearch`, `BrowserWindowPairing`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, boundary protocols | unit tests (the bulk of the suite) |
+| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache`, `BrowserScripting`, `BrowserTabService`, `BrowserAccess` | live; browser scripting against a fake browser |
+| `SwitcherUI` | `SwitcherPanelController`, `TileView`, `SearchFieldView`, `TabRowView`, `SearchKeyboard`, fixtures | snapshot gallery |
 | `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SettingsStore`, `SettingsWindow`, `ShortcutRecorder`, `ShortcutControl`, `SnapshotRunner` | unit tests for recording and shortcut control; launch + snapshots |
 
 ## Switcher data flow
@@ -58,6 +58,14 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 - Window actions are requests: `WindowOperator` reports only whether the app accepted, and tiles change when the catalog sees what happened. After an action the machine is disarmed, so releasing the modifier does not bring a window straight back.
 - `SwitcherCoordinator` owns a machine, takes a snapshot of the catalog when a session opens, and executes effects against the injected protocols.
 
+## Search
+
+Searching is a mode of the session: the machine ignores the hold modifier, and indices count results instead of windows. `WindowSearch` ranks windows and tabs; the coordinator maps indices back.
+
+The panel becomes the key window without activating AraUtils, so typing goes through a real text field and the app in front stays active. `SearchKeyboard` sees key events first: it removes the modifier still held from opening the switcher, and keeps ⌘ shortcuts from AraUtils' own menu. On Return the panel goes before the window is focused.
+
+Tabs come from the browsers' scripting interfaces. `BrowserScripting` builds the Apple events itself and runs on one queue per browser, with a second of patience per answer. Safari's window ids are the WindowServer's; Chromium's windows are paired by position and title. macOS is asked for permission first without prompting; only a click on Allow… prompts. Tabs live in the coordinator's search state and go with it.
+
 ## Shortcuts of macOS
 
 macOS keeps ⌘⇥ for itself unless it is switched off, and it then stays off after the app that did it has ended. `ShortcutTakeover` therefore writes a mark to the preferences and tells `arautils-guard` before it switches anything off. The guard waits on a pipe that closes when AraUtils ends, even by force, and then switches the shortcuts on again. The mark covers the case that both are gone: the next launch cleans up. Nothing is taken over without a working guard.
@@ -76,7 +84,7 @@ macOS keeps ⌘⇥ for itself unless it is switched off, and it then stays off a
 
 - **Unit** (`swift test` via `scripts/test.sh`): all pure types, plus the coordinator against fakes. Each OpenSpec scenario that describes logic maps to at least one test.
 - **Snapshot gallery** (`scripts/ux-snapshots.sh`): renders every surface from fixtures to PNG for the `ux-design` skill's screen review. Needs no permissions.
-- **Live check** (`scripts/live-check.sh`): runs the real window adapters, with AraUtils' own permissions, on the windows of a small throwaway app. It does not cover the keyboard, the pointer or the panel.
+- **Live check** (`scripts/live-check.sh`): runs the real window adapters, with AraUtils' own permissions, on the windows of a small throwaway app. It also shows the panel with made-up windows and checks that a search takes the keyboard and gives it back. It does not cover real key presses, the pointer or browsers, and needs an unlocked screen.
 - **Live**: the Accessibility, focus and capture adapters can only be verified in a running, permitted app. Each change's `ux-review.md` records what was verified live.
 
 ## Build and signing

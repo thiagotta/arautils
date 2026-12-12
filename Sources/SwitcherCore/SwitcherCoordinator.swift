@@ -23,6 +23,8 @@ public final class SwitcherCoordinator {
         public var reversedShiftTabInterval: TimeInterval = 0.05
         /// Which windows are offered, applied when a session opens.
         public var filter = WindowFilter()
+        /// Whether a search also finds browser tabs.
+        public var findsTabs = true
         public init() {}
     }
 
@@ -34,6 +36,7 @@ public final class SwitcherCoordinator {
     private let thumbnails: ThumbnailProviding?
     private let actions: WindowActing?
     private let screens: ScreenLocating?
+    private let tabs: BrowserTabProviding?
     /// Changes apply from the next session on.
     public var configuration: Configuration
 
@@ -67,10 +70,22 @@ public final class SwitcherCoordinator {
     /// Counts sessions, so a thumbnail captured for an earlier session is not shown in this one.
     private var sessionNumber = 0
 
+    /// A search under way. Nothing of it outlives the session, least of all the tabs.
+    private struct Search {
+        var words: [SearchText.Word] = []
+        var query = ""
+        var results = SearchResults()
+        var tabs: [Int32: [BrowserTab]] = [:]
+        /// What was selected before anything was typed.
+        var resting: SearchResults.Identity?
+    }
+    private var search: Search?
+
     public init(
         catalog: CatalogProviding, presenter: SwitcherPresenting, focuser: WindowFocusing,
         input: SessionInput, scheduler: Scheduling, thumbnails: ThumbnailProviding? = nil,
-        actions: WindowActing? = nil, screens: ScreenLocating? = nil, configuration: Configuration = Configuration()
+        actions: WindowActing? = nil, screens: ScreenLocating? = nil, tabs: BrowserTabProviding? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.catalog = catalog
         self.presenter = presenter
@@ -80,6 +95,7 @@ public final class SwitcherCoordinator {
         self.thumbnails = thumbnails
         self.actions = actions
         self.screens = screens
+        self.tabs = tabs
         self.configuration = configuration
     }
 
@@ -95,13 +111,7 @@ public final class SwitcherCoordinator {
         guard !machine.isOpen || scope == self.scope else { return checkHold() }
         let span = PerfSpan("switcher.trigger")
         settledAt = 0
-        if !machine.isOpen {
-            self.scope = scope
-            items = windows(for: scope)
-            focusedAtStart = catalog.focusedWindow
-            self.pressedAt = min(pressedAt ?? scheduler.now, scheduler.now)
-            catalog.requestRefresh()
-        }
+        if !machine.isOpen { prepareSession(scope, pressedAt: pressedAt) }
         if machine.phase == .visible, direction == .backward {
             let isSameStep = shiftStepAt.map { scheduler.now - $0 <= configuration.shiftTabInterval } ?? false
             shiftStepAt = nil
@@ -114,11 +124,23 @@ public final class SwitcherCoordinator {
         } else {
             shiftStepAt = nil
         }
-        let firstHasFocus = items.first.map { $0.id == focusedAtStart } ?? false
-        run(.trigger(direction, itemCount: items.count, firstHasFocus: firstHasFocus))
+        run(triggerInput(direction))
         span.end()
         // A release that happened before this handler ran would otherwise be lost.
         checkHold()
+    }
+
+    private func prepareSession(_ scope: SwitcherScope, pressedAt: TimeInterval? = nil) {
+        self.scope = scope
+        items = windows(for: scope)
+        focusedAtStart = catalog.focusedWindow
+        self.pressedAt = min(pressedAt ?? scheduler.now, scheduler.now)
+        catalog.requestRefresh()
+    }
+
+    private func triggerInput(_ direction: SwitcherMachine.Direction) -> SwitcherMachine.Input {
+        let firstHasFocus = items.first.map { $0.id == focusedAtStart } ?? false
+        return .trigger(direction, itemCount: items.count, firstHasFocus: firstHasFocus)
     }
 
     private func windows(for scope: SwitcherScope) -> [WindowSnapshot] {
@@ -138,7 +160,7 @@ public final class SwitcherCoordinator {
     /// ⇧ was pressed: step back at once, unless it belongs to a ⇧⇥ that was already counted.
     /// Before the panel shows there is nothing to step through yet.
     public func stepBack() {
-        guard machine.phase == .visible else { return }
+        guard machine.phase == .visible, search == nil else { return }
         let isCounted = backwardTriggerAt.map {
             scheduler.now - $0 <= configuration.reversedShiftTabInterval
         } ?? false
@@ -157,10 +179,13 @@ public final class SwitcherCoordinator {
     /// ↑ or ↓: move to the nearest tile in the previous or next row. Needs the layout, so it does
     /// nothing before the panel is on screen.
     public func moveRows(_ delta: Int) {
-        if machine.phase == .visible, let current = machine.selection,
-           let target = presenter.index(from: current, movingRows: delta) {
+        if machine.phase == .visible, let current = machine.selection {
             settledAt = 0
-            run(.select(target))
+            if let target = presenter.index(from: current, movingRows: delta) {
+                run(.select(target))
+            } else if search != nil {
+                run(.move(delta > 0 ? .forward : .backward))
+            }
         }
         checkHold()
     }
@@ -191,6 +216,8 @@ public final class SwitcherCoordinator {
     /// Act on the selected window, or on the one at `index`.
     public func act(_ action: WindowAction, at index: Int? = nil) {
         guard index != nil || scheduler.now >= settledAt else { return }
+        // Among search results there are tabs, which are no windows.
+        if search != nil, (index ?? machine.selection).flatMap(window(at:)) == nil { return }
         let span = PerfSpan("switcher.action")
         run(.act(action, at: index))
         span.end()
@@ -209,11 +236,15 @@ public final class SwitcherCoordinator {
         let alive = Set(current.map(\.id))
         thumbnails?.prune(keeping: alive)
         guard machine.isOpen else { return }
+        let selected = machine.selection.flatMap(window(at:))?.id
+        var hasRemoved = false
         for index in items.indices.reversed() where !alive.contains(items[index].id) {
             let window = items.remove(at: index)
             leaving.removeValue(forKey: .window(window.id))?.cancel()
             if !items.contains(where: { $0.pid == window.pid }) { leaving.removeValue(forKey: .app(window.pid))?.cancel() }
-            if index == machine.selection { settledAt = scheduler.now + configuration.settleInterval }
+            if window.id == selected { settledAt = scheduler.now + configuration.settleInterval }
+            hasRemoved = true
+            guard search == nil else { continue }
             run(.itemRemoved(at: index, asked: asked.contains(.window(window.id)) || asked.contains(.app(window.pid))))
         }
         let latest = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -225,8 +256,133 @@ public final class SwitcherCoordinator {
             item.isFullscreen = window.isFullscreen
             guard item != items[index] else { continue }
             items[index] = item
-            if machine.phase == .visible { presenter.update(item, at: index) }
+            guard machine.phase == .visible else { continue }
+            if let shown = search?.results.windows.firstIndex(where: { $0.window.id == item.id }) {
+                search?.results.windows[shown].window = item
+                presenter.update(item, at: shown)
+            } else if search == nil {
+                presenter.update(item, at: index)
+            }
         }
+        if hasRemoved, search != nil { updateResults(keepsSelection: true, afterRemoval: true) }
+    }
+
+    // MARK: Search
+
+    /// Turns the open session into a search.
+    public func beginSearch() {
+        guard machine.isOpen else { return }
+        run(.beginSearch)
+    }
+
+    /// Opens the switcher searching, without any key held.
+    public func openSearch() {
+        if !machine.isOpen {
+            prepareSession(.allWindows)
+            run(triggerInput(.forward))
+        }
+        run(.beginSearch)
+    }
+
+    /// The text in the search field changed. The best match is selected.
+    public func searchTextChanged(_ text: String) {
+        guard let current = search else { return }
+        let words = SearchText.words(of: text)
+        guard words != current.words else { return }
+        // Where clearing the text comes back to.
+        if current.words.isEmpty { search?.resting = machine.selection.flatMap(current.results.identity) ?? current.resting }
+        let span = PerfSpan("switcher.search")
+        search?.words = words
+        search?.query = text
+        updateResults(keepsSelection: false)
+        span.end()
+    }
+
+    /// Return: go to the selected result.
+    public func confirm() { run(.confirm) }
+
+    /// The window at an index of what is shown, or nil when that is a tab or nothing.
+    private func window(at index: Int) -> WindowSnapshot? {
+        if let search { return search.results.window(at: index) }
+        return items.indices.contains(index) ? items[index] : nil
+    }
+
+    private func startSearch() {
+        showTimer?.cancel()
+        pollTimer?.cancel()
+        var search = Search()
+        search.results = WindowSearch.run("", windows: items, tabs: [])
+        search.resting = machine.selection.flatMap(search.results.identity)
+        self.search = search
+        let provider = configuration.findsTabs ? tabs : nil
+        presenter.beginSearch(held: input.searchDidBegin(), includesTabs: provider != nil)
+
+        guard let provider else { return }
+        // Browsers without a window in this session have no tabs in it either. Of the others all
+        // windows count, or a tab could be taken for one of the wrong window.
+        let apps = Set(items.map(\.pid))
+        let session = sessionNumber
+        provider.load(catalog.orderedWindows.filter { apps.contains($0.pid) }, deliver: { [weak self] pid, tabs in
+            guard let self, self.sessionNumber == session, self.search != nil else { return }
+            self.search?.tabs[pid] = tabs
+            self.updateResults(keepsSelection: true)
+        }, undecided: { [weak self] browsers in
+            guard let self, self.sessionNumber == session, self.search != nil else { return }
+            self.presenter.offerTabs(of: browsers)
+        })
+    }
+
+    private func updateResults(keepsSelection: Bool, afterRemoval: Bool = false) {
+        guard let search else { return }
+        let results = WindowSearch.run(search.query, windows: items, tabs: findableTabs(search.tabs))
+        guard results != search.results else { return }
+        let previous = machine.selection
+        var selection: Int?
+        if keepsSelection, let previous, let identity = search.results.identity(at: previous) {
+            // Its neighbour when it has gone itself.
+            selection = results.index(of: identity) ?? min(previous, results.count - 1)
+        } else if results.isFiltered {
+            selection = results.best
+        } else {
+            selection = search.resting.flatMap(results.index) ?? 0
+        }
+        if results.count == 0 { selection = nil }
+        self.search?.results = results
+        run(.resultsChanged(count: results.count, selection: selection))
+        presenter.show(results, selection: selection, afterRemoval: afterRemoval)
+    }
+
+    /// The tabs of windows in this session, in the order of the windows.
+    private func findableTabs(_ tabs: [Int32: [BrowserTab]]) -> [BrowserTab] {
+        guard !tabs.isEmpty else { return [] }
+        let places = Dictionary(items.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let apps = Dictionary(items.enumerated().map { ($0.element.pid, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        // Browsers that also have windows which are not in this session.
+        let mixed = Set(catalog.orderedWindows.filter { places[$0.id] == nil }.map(\.pid))
+        return tabs.values.joined()
+            .compactMap { tab -> (tab: BrowserTab, place: Int)? in
+                if let window = tab.window { return places[window].map { (tab, $0) } }
+                // It is unknown which window this is. It may be one that is left out; otherwise it
+                // counts as the browser's latest.
+                return mixed.contains(tab.pid) ? nil : apps[tab.pid].map { (tab, $0) }
+            }
+            .sorted { ($0.place, $0.tab.position) < ($1.place, $1.tab.position) }
+            .map(\.tab)
+    }
+
+    /// Goes to a tab: its window comes to the front like any other, and the browser changes tabs.
+    private func open(_ tab: BrowserTab) {
+        let window = tab.window.flatMap { id in items.first { $0.id == id } }
+        tabs?.open(tab, raisesWindow: window == nil)
+        if let window { focus(window) }
+    }
+
+    private func focus(_ target: WindowSnapshot) {
+        // Committing to the window that already has focus must change nothing.
+        guard target.id != focusedAtStart || target.isMinimized || target.isAppHidden || target.otherSpace != nil else { return }
+        let span = PerfSpan("switcher.commit")
+        focuser.focus(target)
+        span.end()
     }
 
     /// Ends any open session without switching, for example when a permission is revoked.
@@ -270,13 +426,16 @@ public final class SwitcherCoordinator {
             presenter.remove(at: index, selection: selection)
 
         case .commit(let index):
-            guard items.indices.contains(index) else { return }
-            let target = items[index]
-            // Committing to the window that already has focus must change nothing.
-            guard target.id != focusedAtStart || target.isMinimized || target.isAppHidden || target.otherSpace != nil else { return }
-            let span = PerfSpan("switcher.commit")
-            focuser.focus(target)
-            span.end()
+            // The keyboard goes back first, or giving it back could take it from the chosen window.
+            if search != nil { presenter.dismiss() }
+            if let tab = search?.results.tab(at: index) {
+                open(tab)
+            } else if let target = window(at: index) {
+                focus(target)
+            }
+
+        case .beginSearch:
+            startSearch()
 
         case .setArmed(let isArmed):
             presenter.setArmed(isArmed)
@@ -297,6 +456,8 @@ public final class SwitcherCoordinator {
             showTimer = nil
             pollTimer = nil
             thumbnails?.cancelRefresh()
+            if search != nil { tabs?.cancelLoading() }
+            search = nil
             presenter.dismiss()
             input.sessionDidEnd()
             items = []
@@ -305,10 +466,9 @@ public final class SwitcherCoordinator {
     }
 
     private func perform(_ action: WindowAction, at index: Int) {
-        guard let actions, items.indices.contains(index) else { return }
+        guard let actions, let window = window(at: index) else { return }
         // Focus may move as a result, so going back to the first window is a switch like any other.
         focusedAtStart = nil
-        let window = items[index]
         let departure: Departure? = switch action {
         case .close: .window(window.id)
         case .quitApp: .app(window.pid)
@@ -348,8 +508,7 @@ public final class SwitcherCoordinator {
     /// Nothing came of this request. If it is the latest that concerns the selected window, releasing
     /// the hold modifier goes there: perhaps its app is asking a question.
     private func armIfNothingCame(of request: Int) {
-        guard machine.isOpen, let index = machine.selection, items.indices.contains(index) else { return }
-        let selected = items[index]
+        guard machine.isOpen, let index = machine.selection, let selected = window(at: index) else { return }
         guard latestRequest[selected.id] == request,
               leaving[.window(selected.id)] == nil, leaving[.app(selected.pid)] == nil
         else { return }

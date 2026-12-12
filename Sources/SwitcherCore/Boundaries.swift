@@ -1,3 +1,4 @@
+import AraCore
 import CoreGraphics
 import Foundation
 
@@ -19,7 +20,37 @@ public protocol SwitcherPresenting: AnyObject {
     /// The index reached by moving `delta` rows from `index` in the layout on screen, or nil at
     /// the edge or when nothing is shown.
     func index(from index: Int, movingRows delta: Int) -> Int?
+    /// Adds a search field to the panel on screen and gives it the keyboard.
+    /// - Parameters:
+    ///   - held: the modifiers still held from opening the switcher, which do not belong to what is
+    ///     typed until they are let go.
+    ///   - includesTabs: whether browser tabs can be found, too.
+    func beginSearch(held: Modifiers, includesTabs: Bool)
+    /// Shows what a search found. `afterRemoval` when a window went, so that the second half of a
+    /// double click does not hit what took its place.
+    func show(_ results: SearchResults, selection: Int?, afterRemoval: Bool)
+    /// Offers to allow these browsers, whose tabs are missing from the results.
+    func offerTabs(of browsers: [String])
+    /// Takes the panel away. After a search, the keyboard goes back to the app in front.
     func dismiss()
+}
+
+/// The tabs of browsers that the user allowed AraUtils to ask.
+@MainActor
+public protocol BrowserTabProviding: AnyObject {
+    /// Asks the browsers that these windows belong to for their tabs, in the background.
+    /// - Parameters:
+    ///   - deliver: called once for each browser that answered.
+    ///   - undecided: called once with the browsers the user has not decided on, if any.
+    func load(
+        _ windows: [WindowSnapshot], deliver: @escaping @MainActor (Int32, [BrowserTab]) -> Void,
+        undecided: @escaping @MainActor ([String]) -> Void
+    )
+    /// Drops what has not been delivered yet.
+    func cancelLoading()
+    /// Makes the tab the active one of its window. `raisesWindow` when nobody else brings the
+    /// window to the front.
+    func open(_ tab: BrowserTab, raisesWindow: Bool)
 }
 
 /// Pictures of windows. Reading the cache is instant; capturing happens elsewhere and reports
@@ -63,6 +94,8 @@ public protocol SessionInput: AnyObject {
     func sessionDidBegin(_ scope: SwitcherScope)
     /// Stop capturing session keys.
     func sessionDidEnd()
+    /// Leave the keys to the search field, and return the modifiers of the session still held.
+    func searchDidBegin() -> Modifiers
     /// Whether the hold modifier is physically down right now.
     var isHoldDown: Bool { get }
 }

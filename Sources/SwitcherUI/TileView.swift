@@ -19,6 +19,8 @@ final class TileView: NSView {
     let cornerIcon = NSImageView()
     let label = NSTextField(labelWithString: "")
     private var slotHeight: CGFloat = 112
+    /// What a search found in the title.
+    private var highlighted: (title: String, ranges: [Range<String.Index>])?
 
     /// Called when assistive technology presses the tile.
     var onPress: (() -> Void)?
@@ -123,7 +125,7 @@ final class TileView: NSView {
 
     func configure(
         window: WindowSnapshot, icon: NSImage?, showsPictures: Bool, thumbnail: CGImage?, slotHeight: CGFloat,
-        position: Int, total: Int
+        position: Int, total: Int, caption: (text: String, ranges: [Range<String.Index>])? = nil
     ) {
         self.slotHeight = slotHeight
         self.showsPictures = showsPictures
@@ -131,6 +133,7 @@ final class TileView: NSView {
         showPlaceholder()
         slotIcon.image = icon
         cornerIcon.image = icon
+        highlighted = caption.flatMap { $0.ranges.isEmpty ? nil : ($0.text, $0.ranges) }
         label.stringValue = window.displayTitle
         desktopBadge.desktop = window.otherDesktop
         toolTip = window.displayTitle == window.appName ? window.appName : "\(window.appName) — \(window.displayTitle)"
@@ -187,6 +190,11 @@ final class TileView: NSView {
             x: labelX, y: rowY + ((rowHeight - textHeight) / 2).rounded(),
             width: max(0, bounds.width - labelX - pad), height: textHeight
         )
+        if let highlighted {
+            label.attributedStringValue = Highlight.text(
+                highlighted.title, highlighted.ranges, font: Tokens.Typeface.tileTitle, width: label.frame.width - 4
+            )
+        }
     }
 
     private func layoutThumbnail() {

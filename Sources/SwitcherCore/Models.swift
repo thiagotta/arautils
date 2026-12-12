@@ -146,6 +146,12 @@ public enum WindowAdmission {
 
 /// The spoken description of the selected tile for assistive technology.
 public enum SelectionAnnouncement {
+    public static func text(for tab: BrowserTab, position: Int, total: Int) -> String {
+        var parts = [tab.displayTitle]
+        if !tab.displayAddress.isEmpty, tab.displayAddress != tab.displayTitle { parts.append(tab.displayAddress) }
+        return (parts + ["Tab in \(tab.browserName)", "\(position) of \(total)"]).joined(separator: ", ")
+    }
+
     public static func text(for window: WindowSnapshot, position: Int, total: Int) -> String {
         var parts = [window.appName]
         if window.displayTitle != window.appName { parts.append(window.displayTitle) }

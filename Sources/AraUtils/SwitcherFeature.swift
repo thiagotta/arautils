@@ -15,6 +15,7 @@ final class SwitcherFeature {
     private let scheduler = MainScheduler()
     private let thumbnails = ThumbnailService()
     private let screens = ScreenLocator()
+    private let tabs = BrowserTabService()
     private let guardian = GuardProcess(executable: GuardProcess.bundled)
     private let takeover: ShortcutTakeover
     private var panel: SwitcherPanelController?
@@ -28,6 +29,8 @@ final class SwitcherFeature {
     private(set) var exceptedApp: String?
     /// Optional shortcuts macOS did not give us.
     var unavailable: Set<SwitcherScope> { control.unavailable }
+    /// The user wants to allow the browsers whose tabs a search is missing.
+    var onAllowTabs: (([String]) -> Void)?
     /// Called when any of this changed by itself.
     var onStatusChange: (() -> Void)?
 
@@ -67,7 +70,7 @@ final class SwitcherFeature {
         )
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actor, screens: screens
+            thumbnails: thumbnails, actions: actor, screens: screens, tabs: tabs
         )
         self.coordinator = coordinator
         applySettings()
@@ -86,6 +89,19 @@ final class SwitcherFeature {
         panel.onPointerMoved = { [weak coordinator] index in coordinator?.pointerMoved(over: index) }
         panel.onPointerActivated = { [weak coordinator] index in coordinator?.pointerActivated(index) }
         panel.onAction = { [weak coordinator] action, index in coordinator?.act(action, at: index) }
+        keyboard.onSearch = { [weak coordinator] in coordinator?.beginSearch() }
+        panel.onSearchText = { [weak coordinator] text in coordinator?.searchTextChanged(text) }
+        panel.onMove = { [weak coordinator] direction in coordinator?.move(direction) }
+        panel.onMoveRows = { [weak coordinator] delta in coordinator?.moveRows(delta) }
+        panel.onConfirm = { [weak coordinator] in coordinator?.confirm() }
+        panel.onCancel = { [weak coordinator] in coordinator?.cancel() }
+        panel.onAllowTabs = { [weak self, weak coordinator] in
+            // The question of macOS must not come up behind the panel.
+            coordinator?.cancel()
+            guard let self else { return }
+            // Only those the search named.
+            self.onAllowTabs?(self.tabs.undecidedBrowsers)
+        }
         panel.onClickOutside = { [weak coordinator] in coordinator?.pointerClickedOutside() }
 
         source.start()
@@ -98,6 +114,9 @@ final class SwitcherFeature {
         Log.switcher.info("Switcher started")
         return true
     }
+
+    /// Opens the switcher with the search field, from the menu.
+    func search() { coordinator?.openSearch() }
 
     // MARK: Shortcuts
 
@@ -180,6 +199,7 @@ final class SwitcherFeature {
         panel?.metrics = metrics
         var configuration = SwitcherCoordinator.Configuration()
         configuration.filter = settings.effectiveFilter
+        configuration.findsTabs = settings.findsTabs
         configuration.showDelay = settings.showDelay
         configuration.thumbnailPixelHeight = Int(metrics.slotHeights.max() ?? 112) * 2
         coordinator?.configuration = configuration

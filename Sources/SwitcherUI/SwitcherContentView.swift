@@ -21,7 +21,24 @@ public final class SwitcherContentView: NSView {
     private let background: HUDBackgroundView
     private let scrollView = NSScrollView()
     private let documentView = DocumentView()
-    private let emptyLabel = NSTextField(labelWithString: "No windows to show")
+    private static let noWindows = "No windows to show"
+    private let emptyLabel = NSTextField(labelWithString: SwitcherContentView.noWindows)
+    let searchField = SearchFieldView()
+    private let sectionLabel = NSTextField(labelWithString: "Tabs")
+    private let note = SearchNoteView()
+    /// The tabs among the search results. Their indices follow those of the tiles.
+    private var rows: [TabRowView] = []
+    private var spareRows: [TabRowView] = []
+
+    /// What stays the same while searching, and what was found last.
+    private struct Search {
+        var width: CGFloat
+        var slotHeight: CGFloat
+        var maximumHeight: CGFloat
+        var results: SearchResults
+    }
+    private var search: Search?
+    private var slotHeight: CGFloat = 0
     private var tiles: [TileView] = []
     private var pool: [TileView] = []
     private var items: [WindowSnapshot] = []
@@ -46,6 +63,12 @@ public final class SwitcherContentView: NSView {
     public var onAction: ((WindowAction, _ index: Int) -> Void)?
     /// A tile was clicked or pressed by assistive technology.
     public var onActivate: ((Int) -> Void)?
+    /// The text in the search field changed.
+    public var onSearchText: ((String) -> Void)?
+    /// The user wants to allow the browsers in the note.
+    public var onAllowTabs: (() -> Void)? {
+        didSet { note.onAllow = onAllowTabs }
+    }
 
     public init(backgroundStyle: HUDBackgroundView.Style? = nil, metrics: TileMetrics = TileMetrics(), icon: @escaping (Int32) -> NSImage?) {
         self.background = HUDBackgroundView(style: backgroundStyle)
@@ -72,6 +95,15 @@ public final class SwitcherContentView: NSView {
         emptyLabel.isHidden = true
         background.contentView.addSubview(emptyLabel)
 
+        sectionLabel.font = Tokens.Typeface.section
+        sectionLabel.textColor = .secondaryLabelColor
+        sectionLabel.isHidden = true
+        documentView.addSubview(sectionLabel)
+        searchField.isHidden = true
+        searchField.onChange = { [weak self] text in self?.onSearchText?(text) }
+        background.contentView.addSubview(searchField)
+        background.contentView.addSubview(note)
+
         // `mouseMoved`, not `mouseEntered`: the latter fires for a pointer that is merely resting
         // where the panel appears.
         addTrackingArea(NSTrackingArea(
@@ -89,6 +121,7 @@ public final class SwitcherContentView: NSView {
     public func show(
         items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]? = nil, visibleSize: CGSize
     ) -> CGSize {
+        endSearch()
         self.items = items
         self.selection = selection
         self.thumbnails = thumbnails
@@ -99,43 +132,179 @@ public final class SwitcherContentView: NSView {
             aspectRatios: items.map { thumbnails == nil ? nil : $0.aspectRatio }, visibleSize: visibleSize, metrics: metrics
         )
         frames = layout.frames
+        slotHeight = layout.slotHeight
 
         withoutAnimation {
             setFrameSize(layout.panelSize)
             let inset = metrics.panelPadding
             emptyLabel.isHidden = !items.isEmpty
             scrollView.isHidden = items.isEmpty
-            if items.isEmpty {
-                let height = ceil(emptyLabel.intrinsicContentSize.height)
-                emptyLabel.frame = NSRect(x: inset, y: ((layout.panelSize.height - height) / 2).rounded(), width: layout.panelSize.width - 2 * inset, height: height)
-            }
+            if items.isEmpty { showMessage(Self.noWindows, in: NSRect(origin: .zero, size: layout.panelSize).insetBy(dx: inset, dy: 0)) }
             scrollView.frame = NSRect(x: inset, y: inset, width: layout.contentSize.width, height: layout.panelSize.height - 2 * inset)
             documentView.frame = NSRect(origin: .zero, size: layout.contentSize)
 
-            resizePool(to: items.count)
-            for (index, window) in items.enumerated() {
-                let tile = tiles[index]
-                tile.frame = layout.frames[index]
-                tile.configure(
-                    window: window, icon: icon(window.pid), showsPictures: thumbnails != nil,
-                    thumbnail: thumbnails?[window.id],
-                    slotHeight: layout.slotHeight, position: index + 1, total: items.count
-                )
-                tile.onPress = { [weak self] in self?.onActivate?(index) }
-                tile.onAction = { [weak self] action in self?.onAction?(action, index) }
-                tile.isArmed = isArmed
-                tile.isSelected = index == selection
-            }
+            configureTiles()
             revealSelection()
         }
         return layout.panelSize
     }
 
-    public func select(_ index: Int) {
-        guard tiles.indices.contains(index) else { return }
+    private func showMessage(_ text: String, in area: NSRect) {
+        emptyLabel.stringValue = text
+        let height = ceil(emptyLabel.intrinsicContentSize.height)
+        emptyLabel.frame = NSRect(x: area.minX, y: (area.midY - height / 2).rounded(), width: area.width, height: height)
+    }
+
+    private func configureTiles(matches: [SearchResults.WindowMatch] = []) {
+        resizePool(to: items.count)
+        for (index, window) in items.enumerated() {
+            let tile = tiles[index]
+            tile.frame = frames[index]
+            tile.configure(
+                window: window, icon: icon(window.pid), showsPictures: thumbnails != nil,
+                thumbnail: thumbnails?[window.id], slotHeight: slotHeight, position: index + 1, total: count,
+                caption: matches.indices.contains(index) ? matches[index].caption : nil
+            )
+            tile.onPress = { [weak self] in self?.onActivate?(index) }
+            tile.onAction = { [weak self] action in self?.onAction?(action, index) }
+            tile.isArmed = isArmed
+            tile.isSelected = index == selection
+        }
+    }
+
+    /// Windows and tabs together.
+    private var count: Int { tiles.count + rows.count }
+
+    private func setSelected(_ isSelected: Bool, at index: Int) {
+        if tiles.indices.contains(index) {
+            tiles[index].isSelected = isSelected
+        } else if rows.indices.contains(index - tiles.count) {
+            rows[index - tiles.count].isSelected = isSelected
+        }
+    }
+
+    // MARK: Search
+
+    public var maximumHeightFraction: CGFloat { metrics.maxHeightFraction }
+
+    /// How far the panel's top edge goes up when the field appears above the tiles.
+    public var searchFieldSpace: CGFloat { metrics.searchFieldHeight + Tokens.Space.sm }
+
+    /// Adds the search field above the windows on screen, and returns the panel's new size. It does
+    /// not get higher than `maximumHeight`, apart from the note.
+    @discardableResult
+    public func beginSearch(includesTabs: Bool, maximumHeight: CGFloat) -> CGSize {
+        searchField.prepare(includesTabs: includesTabs)
+        var results = SearchResults()
+        results.windows = items.map { .init(window: $0) }
+        search = Search(
+            width: max(metrics.searchMinimumWidth, frame.width),
+            slotHeight: slotHeight > 0 ? slotHeight : metrics.slotHeights.first ?? 112,
+            maximumHeight: maximumHeight, results: results
+        )
+        return layoutSearch()
+    }
+
+    /// For previews; the user types.
+    public func setSearchText(_ text: String) { searchField.field.stringValue = text }
+
+    /// Shows what was found, and returns the panel's new size.
+    @discardableResult
+    public func show(_ results: SearchResults, selection: Int?) -> CGSize {
+        guard search != nil else { return frame.size }
+        search?.results = results
+        items = results.windows.map(\.window)
+        self.selection = selection
+        pressed = nil
+        showControls(on: nil)
+        return layoutSearch()
+    }
+
+    /// Names the browsers whose tabs are missing, and returns the panel's new size.
+    @discardableResult
+    public func offerTabs(of browsers: [String]) -> CGSize {
+        guard search != nil else { return frame.size }
+        note.browsers = browsers
+        return layoutSearch(keepsScrolling: true)
+    }
+
+    private func layoutSearch(keepsScrolling: Bool = false) -> CGSize {
+        guard let search else { return frame.size }
+        let inset = metrics.panelPadding
+        let width = search.width - 2 * inset
+        slotHeight = search.slotHeight
+        let layout = SearchLayout.compute(
+            aspectRatios: items.map { thumbnails == nil ? nil : $0.aspectRatio }, tabCount: search.results.tabs.count,
+            isFiltered: search.results.isFiltered, width: width, slotHeight: slotHeight, metrics: metrics
+        )
+        frames = layout.frames
+        let top = inset + searchFieldSpace
+        let viewport = min(layout.contentHeight, max(metrics.messageHeight, search.maximumHeight - top - inset))
+        let noteSpace = note.browsers.isEmpty ? 0 : Tokens.Space.sm + metrics.noteHeight
+        let size = CGSize(width: search.width, height: top + viewport + noteSpace + inset)
+
         withoutAnimation {
-            if let previous = selection, tiles.indices.contains(previous) { tiles[previous].isSelected = false }
-            tiles[index].isSelected = true
+            setFrameSize(size)
+            searchField.isHidden = false
+            searchField.frame = NSRect(x: inset, y: size.height - inset - metrics.searchFieldHeight, width: width, height: metrics.searchFieldHeight)
+            note.frame = NSRect(x: inset, y: inset, width: width, height: metrics.noteHeight)
+            let area = NSRect(x: inset, y: size.height - top - viewport, width: width, height: viewport)
+            let isEmpty = search.results.count == 0
+            emptyLabel.isHidden = !isEmpty
+            scrollView.isHidden = isEmpty
+            if isEmpty { showMessage(search.results.isFiltered ? "No matches" : Self.noWindows, in: area) }
+            scrollView.frame = area
+            documentView.frame = NSRect(origin: .zero, size: CGSize(width: width, height: layout.contentHeight))
+
+            resizeRows(to: search.results.tabs.count)
+            configureTiles(matches: search.results.windows)
+            for (offset, match) in search.results.tabs.enumerated() {
+                let index = tiles.count + offset
+                rows[offset].frame = frames[index]
+                rows[offset].configure(match, icon: icon(match.tab.pid), position: index + 1, total: count)
+                rows[offset].onPress = { [weak self] in self?.onActivate?(index) }
+                rows[offset].isSelected = index == selection
+            }
+            sectionLabel.isHidden = layout.sectionY == nil
+            if let y = layout.sectionY {
+                let height = ceil(sectionLabel.intrinsicContentSize.height)
+                sectionLabel.frame = NSRect(x: Tokens.Space.sm, y: y + ((metrics.sectionHeight - height) / 2).rounded(), width: width, height: height)
+            }
+            if !keepsScrolling { revealSelection() }
+        }
+        return size
+    }
+
+    private func resizeRows(to count: Int) {
+        while rows.count < count {
+            let row = spareRows.popLast() ?? TabRowView()
+            documentView.addSubview(row)
+            rows.append(row)
+        }
+        while rows.count > count {
+            let row = rows.removeLast()
+            row.removeFromSuperview()
+            row.clear()
+            spareRows.append(row)
+        }
+    }
+
+    /// Takes the search field away again and forgets what was found.
+    public func endSearch() {
+        guard search != nil else { return }
+        search = nil
+        searchField.field.stringValue = ""
+        searchField.isHidden = true
+        sectionLabel.isHidden = true
+        note.browsers = []
+        resizeRows(to: 0)
+    }
+
+    public func select(_ index: Int) {
+        guard frames.indices.contains(index) else { return }
+        withoutAnimation {
+            if let previous = selection { setSelected(false, at: previous) }
+            setSelected(true, at: index)
             selection = index
             // The tile under the pointer is already in view; scrolling would move it away.
             if !selectionFollowsPointer {
@@ -155,7 +324,7 @@ public final class SwitcherContentView: NSView {
     public func update(_ window: WindowSnapshot, at index: Int) {
         guard items.indices.contains(index), items[index].id == window.id else { return }
         items[index] = window
-        withoutAnimation { tiles[index].showState(of: window, position: index + 1, total: items.count) }
+        withoutAnimation { tiles[index].showState(of: window, position: index + 1, total: count) }
     }
 
     /// Shows the window controls on one tile only, or on none.
@@ -170,8 +339,10 @@ public final class SwitcherContentView: NSView {
 
     /// Replaces one window's picture in place.
     public func setThumbnail(_ image: CGImage, for window: WindowID) {
-        guard thumbnails != nil, let index = items.firstIndex(where: { $0.id == window }) else { return }
+        guard thumbnails != nil else { return }
+        // Kept also for windows a search leaves out at the moment.
         thumbnails?[window] = image
+        guard let index = items.firstIndex(where: { $0.id == window }) else { return }
         withoutAnimation { tiles[index].thumbnail = image }
     }
 
@@ -192,7 +363,8 @@ public final class SwitcherContentView: NSView {
 
     /// The content view handles the pointer itself, so one place decides what a point means.
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard let view = super.hitTest(point) else { return nil }
+        return view.isDescendant(of: searchField) || view.isDescendant(of: note) ? view : self
     }
 
     /// The panel is never key, so the first click must count.
@@ -268,16 +440,19 @@ public final class SwitcherContentView: NSView {
 
     private func target(at windowPoint: NSPoint) -> Target? {
         let point = documentView.convert(windowPoint, from: nil)
-        guard documentView.visibleRect.contains(point), let index = frames.firstIndex(where: { $0.contains(point) }),
-              tiles.indices.contains(index)
+        guard documentView.visibleRect.contains(point), let index = frames.firstIndex(where: { $0.contains(point) })
         else { return nil }
+        guard tiles.indices.contains(index) else { return Target(tile: index) }
         return Target(tile: index, control: tiles[index].control(at: tiles[index].convert(point, from: documentView)))
     }
 
     /// The spoken description of the current selection, if any.
     public var selectionAnnouncement: String? {
-        guard let selection, items.indices.contains(selection) else { return items.isEmpty ? "No windows to show" : nil }
-        return SelectionAnnouncement.text(for: items[selection], position: selection + 1, total: items.count)
+        guard let selection, frames.indices.contains(selection) else { return frames.isEmpty ? emptyLabel.stringValue : nil }
+        if let tab = search?.results.tab(at: selection) {
+            return SelectionAnnouncement.text(for: tab, position: selection + 1, total: count)
+        }
+        return SelectionAnnouncement.text(for: items[selection], position: selection + 1, total: count)
     }
 
     func control(at windowPoint: NSPoint) -> WindowAction? { target(at: windowPoint)?.control }
@@ -308,10 +483,12 @@ public final class SwitcherContentView: NSView {
     }
 
     private func revealSelection() {
-        guard let selection, tiles.indices.contains(selection) else {
+        guard let selection, frames.indices.contains(selection) else {
             documentView.scroll(.zero)
             return
         }
-        documentView.scrollToVisible(tiles[selection].frame)
+        // The heading belongs to the first tab.
+        let isFirstRow = selection == tiles.count && !sectionLabel.isHidden
+        documentView.scrollToVisible(isFirstRow ? frames[selection].union(sectionLabel.frame) : frames[selection])
     }
 }

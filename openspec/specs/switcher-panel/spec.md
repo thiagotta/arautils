@@ -18,7 +18,7 @@ The panel SHALL appear centred in the visible area of the screen that has keyboa
 - **THEN** the panel appears over the full-screen app
 
 ### Requirement: Does not take focus
-Showing or hiding the panel SHALL NOT change the frontmost app, the key window, or the menu bar.
+Showing or hiding the panel SHALL NOT change the frontmost app, the key window, or the menu bar. Only a search gives the panel the keyboard, and the app in front stays the active one even then.
 
 #### Scenario: Summon and cancel while typing
 - **WHEN** the user summons the switcher from a text editor and cancels
@@ -91,7 +91,7 @@ The panel SHALL use an opaque background when Reduce Transparency is on and a th
 - **THEN** the panel background is opaque
 
 ### Requirement: Selection is announced to assistive technology
-Because the panel never takes keyboard focus, AraUtils SHALL announce the selected window (app name, title, state, and position in the list) to assistive technology when the panel appears and whenever the selection changes.
+Because the tiles never have keyboard focus, AraUtils SHALL announce the selected window (app name, title, state, and position in the list) to assistive technology when the panel appears and whenever the selection changes.
 
 #### Scenario: VoiceOver running
 - **WHEN** VoiceOver is on and the selection moves to the Notes window "Shopping" at position 2 of 5
@@ -173,3 +173,14 @@ The selection ring SHALL be in the accent colour when releasing the modifier wil
 #### Scenario: After an action
 - **WHEN** the user minimises the selected window from the switcher
 - **THEN** the ring turns grey, and moving the selection turns it back to the accent colour
+
+### Requirement: The panel while searching
+The search field SHALL appear above the windows without moving them. While typing, the panel SHALL keep its top edge, its width and the size of its tiles; only its height follows the results, scrolling when they do not fit. Tabs SHALL be rows with the browser's icon, the title and the address.
+
+#### Scenario: Search starts
+- **WHEN** the user presses S
+- **THEN** the field appears above the tiles, and every tile stays where it was unless the panel had to grow wider
+
+#### Scenario: Fewer results
+- **WHEN** typing leaves two of ten windows
+- **THEN** the panel gets lower and its field stays in place

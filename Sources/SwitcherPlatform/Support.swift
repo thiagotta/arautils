@@ -78,14 +78,19 @@ public final class SwitcherKeyboard: SessionInput {
     public var onMoveRows: (@MainActor (Int) -> Void)?
     public var onCancel: (@MainActor () -> Void)?
     public var onAction: (@MainActor (WindowAction) -> Void)?
+    public var onSearch: (@MainActor () -> Void)?
     public var onHoldChanged: (@MainActor (Bool) -> Void)?
 
     private static let actionKeys: [(Character, WindowAction)] = [
         ("w", .close), ("m", .minimize), ("f", .fullscreen), ("h", .hideApp), ("q", .quitApp),
     ]
 
-    /// The keys that act on windows, in the current keyboard layout.
-    public static var actionKeyCodes: [UInt32] { actionKeys.compactMap { KeyboardLayout.keyCode(for: $0.0) } }
+    private static let searchKey: Character = "s"
+
+    /// The letters that do something in the switcher, as keys in the current keyboard layout.
+    public static var actionKeyCodes: [UInt32] {
+        (actionKeys.map(\.0) + [searchKey]).compactMap { KeyboardLayout.keyCode(for: $0) }
+    }
 
     /// What opens the switcher, by what it is for: the modifiers are held, the key is tapped.
     private var shortcuts: [SwitcherScope: KeyCombo] = [:]
@@ -211,6 +216,16 @@ public final class SwitcherKeyboard: SessionInput {
             // windows.
             add(keyCode, repeats: false, withCommand: true) { [weak self] in self?.onAction?(action) }
         }
+        // A shortcut chosen before there was a search may use the same key, and then comes first.
+        if let keyCode = KeyboardLayout.keyCode(for: Self.searchKey), shortcuts[scope]?.keyCode != keyCode {
+            add(keyCode, repeats: false) { [weak self] in self?.onSearch?() }
+        }
+    }
+
+    /// The shortcuts that open the switcher stay and step through the results.
+    public func searchDidBegin() -> Modifiers {
+        sessionDidEnd()
+        return hold.intersection(ModifierWatcher.current)
     }
 
     public func sessionDidEnd() {

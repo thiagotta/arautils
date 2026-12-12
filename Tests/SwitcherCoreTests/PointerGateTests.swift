@@ -28,3 +28,14 @@ private final class Gate {
         #expect(gate.admits(CGPoint(x: 2, y: 0)))
     }
 }
+
+@Suite struct SearchClicksTests {
+    @Test func windowsThatHelpTypingAreNotOutside() {
+        let candidates = (frame: CGRect(x: 0, y: 0, width: 100, height: 50), layer: 101, alpha: 1.0)
+        let document = (frame: CGRect(x: 0, y: 0, width: 800, height: 600), layer: 0, alpha: 1.0)
+        let invisible = (frame: CGRect(x: 0, y: 0, width: 2000, height: 2000), layer: 1000, alpha: 0.0)
+        #expect(SearchClicks.isOverlay(at: CGPoint(x: 10, y: 10), windows: [invisible, candidates, document]))
+        #expect(!SearchClicks.isOverlay(at: CGPoint(x: 300, y: 300), windows: [invisible, candidates, document]))
+        #expect(!SearchClicks.isOverlay(at: CGPoint(x: 900, y: 900), windows: [candidates, document]))
+    }
+}

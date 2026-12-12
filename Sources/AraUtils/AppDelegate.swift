@@ -3,6 +3,7 @@ import AraCore
 import AraPlatform
 import Combine
 import SwitcherCore
+import SwitcherPlatform
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -11,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let status = SetupStatus()
     private let settings = SettingsStore(defaults: .standard)
     private let recorder = ShortcutRecorder()
+    private let browsers = BrowserAccess()
     private var settingsWindow: SettingsWindowController?
     private var menuBar: MenuBarController?
     private var onboarding: OnboardingWindowController?
@@ -26,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenu.make(target: self, settings: #selector(openSettings))
         menuBar = MenuBarController(
             permissions: permissions, status: status, settings: settings,
+            search: { [weak self] in self?.switcher.search() },
             showSettings: { [weak self] in self?.showSettings() },
             showPermissions: { [weak self] in self?.showOnboarding() }
         )
@@ -120,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for scope in SwitcherScope.allCases {
             _ = switcher.setShortcut(settings.switcher.shortcuts[scope], for: scope)
         }
+        switcher.onAllowTabs = { [weak self] in self?.browsers.allow($0) }
         switcher.onStatusChange = { [weak self] in self?.showStatus() }
         // Emits the current value immediately, then every change.
         settings.$switcher
@@ -167,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showSettings(_ category: SettingsCategory? = nil) {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(store: settings, recorder: recorder) { [weak self] in self?.showOnboarding() }
+            settingsWindow = SettingsWindowController(store: settings, recorder: recorder, browsers: browsers) { [weak self] in self?.showOnboarding() }
         }
         // A shortcut that may not work is why the user is here, or should be.
         switcher.recheckShortcuts()
