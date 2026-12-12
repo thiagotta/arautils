@@ -2,18 +2,22 @@ import AppKit
 import AraDesign
 import SwitcherCore
 
-/// One window in the switcher: a slot showing the window's thumbnail or, without one, its app
-/// icon; a state badge; the desktop it is on when that is not showing; and a label row with a small icon and the title.
+/// One window in the switcher.
+///
+/// With pictures on: the window's thumbnail, or a faint placeholder until there is one; the app's
+/// icon over its bottom-left corner; and the title beside the icon. With pictures off: the icon in
+/// the middle of the slot and the title below. A state badge and the desktop sit at the top.
 @MainActor
 final class TileView: NSView {
     private let slot = NSView()
     private let slotIcon = NSImageView()
+    private let placeholder = NSImageView()
     private let thumbnailView = ThumbnailView()
     private let badge = BadgeView()
     private let desktopLabel = DesktopLabelView()
     private let controls = WindowControlsView()
-    private let labelIcon = NSImageView()
-    private let label = NSTextField(labelWithString: "")
+    let cornerIcon = NSImageView()
+    let label = NSTextField(labelWithString: "")
     private var slotHeight: CGFloat = 112
 
     /// Called when assistive technology presses the tile.
@@ -21,15 +25,24 @@ final class TileView: NSView {
     /// Called when assistive technology chooses one of the tile's actions.
     var onAction: ((WindowAction) -> Void)?
 
-    /// The window's picture. Setting it replaces the large icon without moving anything.
+    /// The window's picture. Setting it replaces the placeholder without moving anything.
     var thumbnail: CGImage? {
         didSet {
             guard thumbnail !== oldValue else { return }
             thumbnailView.image = thumbnail
             thumbnailView.isHidden = thumbnail == nil
-            slotIcon.isHidden = thumbnail != nil
+            showPlaceholder()
             layoutThumbnail()
         }
+    }
+
+    /// Whether windows are shown with pictures at all.
+    private var showsPictures = false
+
+    private func showPlaceholder() {
+        slotIcon.isHidden = showsPictures
+        cornerIcon.isHidden = !showsPictures
+        placeholder.isHidden = !showsPictures || thumbnail != nil
     }
 
     var isSelected = false {
@@ -70,6 +83,11 @@ final class TileView: NSView {
 
         slotIcon.imageScaling = .scaleProportionallyUpOrDown
         slot.addSubview(slotIcon)
+        placeholder.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+        placeholder.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 28, weight: .light)
+        placeholder.contentTintColor = .tertiaryLabelColor
+        placeholder.imageScaling = .scaleNone
+        slot.addSubview(placeholder)
         thumbnailView.isHidden = true
         slot.addSubview(thumbnailView)
         slot.addSubview(badge)
@@ -77,8 +95,8 @@ final class TileView: NSView {
         controls.isHidden = true
         slot.addSubview(controls)
 
-        labelIcon.imageScaling = .scaleProportionallyUpOrDown
-        addSubview(labelIcon)
+        cornerIcon.imageScaling = .scaleProportionallyUpOrDown
+        addSubview(cornerIcon)
 
         label.font = Tokens.Typeface.tileTitle
         label.textColor = .labelColor
@@ -103,11 +121,16 @@ final class TileView: NSView {
         return true
     }
 
-    func configure(window: WindowSnapshot, icon: NSImage?, thumbnail: CGImage?, slotHeight: CGFloat, position: Int, total: Int) {
+    func configure(
+        window: WindowSnapshot, icon: NSImage?, showsPictures: Bool, thumbnail: CGImage?, slotHeight: CGFloat,
+        position: Int, total: Int
+    ) {
         self.slotHeight = slotHeight
+        self.showsPictures = showsPictures
         self.thumbnail = thumbnail
+        showPlaceholder()
         slotIcon.image = icon
-        labelIcon.image = icon
+        cornerIcon.image = icon
         label.stringValue = window.displayTitle
         desktopLabel.desktop = window.otherDesktop
         toolTip = window.displayTitle == window.appName ? window.appName : "\(window.appName) — \(window.displayTitle)"
@@ -138,6 +161,7 @@ final class TileView: NSView {
             x: ((slot.bounds.width - iconSide) / 2).rounded(), y: ((slot.bounds.height - iconSide) / 2).rounded(),
             width: iconSide, height: iconSide
         )
+        placeholder.frame = slot.bounds
         layoutThumbnail()
         // The slot is not flipped, so "top-leading" is measured from its top edge.
         badge.frame = NSRect(x: 6, y: slot.bounds.height - 6 - BadgeView.side, width: BadgeView.side, height: BadgeView.side)
@@ -152,8 +176,10 @@ final class TileView: NSView {
 
         let rowY = slot.frame.maxY + Tokens.Space.sm
         let rowHeight: CGFloat = 20
-        labelIcon.frame = NSRect(x: pad, y: rowY + 2, width: 16, height: 16)
-        let labelX = labelIcon.frame.maxX + 6
+        let cornerSide = Self.cornerIconSide(forSlotHeight: slotHeight)
+        // Icons have a transparent margin, so this lines up with the slot's edge and the text.
+        cornerIcon.frame = NSRect(x: pad - 2, y: rowY + rowHeight + 2 - cornerSide, width: cornerSide, height: cornerSide)
+        let labelX = showsPictures ? cornerIcon.frame.maxX + Tokens.Space.xs : pad
         let textHeight = ceil(label.intrinsicContentSize.height)
         label.frame = NSRect(
             x: labelX, y: rowY + ((rowHeight - textHeight) / 2).rounded(),
@@ -194,6 +220,9 @@ final class TileView: NSView {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
     }
+
+    /// The icon over the corner of the picture is 40% as tall, so it stands out and hides little.
+    static func cornerIconSide(forSlotHeight height: CGFloat) -> CGFloat { (height * 0.4 / 2).rounded() * 2 }
 
     /// The app icon fills 56% of the slot, snapped to a size icons are drawn crisply at.
     static func iconSide(forSlotHeight height: CGFloat) -> CGFloat {

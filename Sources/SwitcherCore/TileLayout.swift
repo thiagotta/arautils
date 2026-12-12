@@ -5,7 +5,8 @@ public struct TileMetrics: Equatable, Sendable {
     /// Thumbnail slot heights to try, largest first.
     public var slotHeights: [CGFloat] = [112, 88, 72]
     /// Slot width as a multiple of slot height is clamped to this range.
-    public var aspectRange: ClosedRange<CGFloat> = 1.0...2.2
+    /// The lower end leaves room for a title beside the icon.
+    public var aspectRange: ClosedRange<CGFloat> = 1.2...2.2
     /// Used when a window's aspect ratio is unknown.
     public var defaultAspect: CGFloat = 1.5
     public var tilePadding: CGFloat = 8

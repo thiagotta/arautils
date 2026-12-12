@@ -117,7 +117,8 @@ public final class SwitcherContentView: NSView {
                 let tile = tiles[index]
                 tile.frame = layout.frames[index]
                 tile.configure(
-                    window: window, icon: icon(window.pid), thumbnail: thumbnails?[window.id],
+                    window: window, icon: icon(window.pid), showsPictures: thumbnails != nil,
+                    thumbnail: thumbnails?[window.id],
                     slotHeight: layout.slotHeight, position: index + 1, total: items.count
                 )
                 tile.onPress = { [weak self] in self?.onActivate?(index) }

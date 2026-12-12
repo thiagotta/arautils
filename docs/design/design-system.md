@@ -70,12 +70,15 @@ Borderless non-activating panel above all windows, centred on the screen with ke
 ┌──────────────────────────┐  tile: radius.tile, padding space.sm
 │ ┌──────────────────────┐ │
 │ │                      │ │  slot: height by size class (112 / 88 / 72; see below),
-│ │   thumbnail or icon  │ │        width = aspect × height, clamped 1.0–2.2 × height,
-│ │                      │ │        radius.thumb; placeholder = app icon at 56% of slot height
-│ └──────────────────────┘ │
-│ ◉ Window title…          │  label row: 20 pt, app icon 16 + space.xs·1.5 + type.tileTitle,
-└──────────────────────────┘             truncating tail
+│ │      thumbnail       │ │        width = aspect × height, clamped 1.2–2.2 × height,
+│ │                      │ │        radius.thumb; placeholder = `macwindow`, tertiary
+│╭────╮──────────────────┘ │  app icon: 40% of the slot height, over the picture's corner,
+│╰────╯ Window title…      │        down to the bottom of the label row
+└──────────────────────────┘  label row: 20 pt, space.xs after the icon, type.tileTitle,
+                                      truncating tail
 ```
+
+Without pictures (no Screen Recording) the app icon is in the middle of the slot at 56% of its height, and the title has the whole row.
 
 The slot heights are tried from the largest down until everything fits. The user chooses where to start: Small 88, Medium 112 (default), Large 160 (then 136).
 
@@ -95,7 +98,7 @@ Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` 
 
 Titled window, 480 pt wide, with toolbar tabs: General for the app, then one per utility. Each page is a grouped `Form`, and the window takes its height; only if the display is too low does the form scroll, never the footer. Changes apply at once. Labels name what is shown or what happens; a second line explains only what the label cannot. Problems replace that line in red, next to the control they are about. Choices with three or four sensible values are segmented or a menu, never a slider.
 
-Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. While recording it has an accent ring and shows the modifiers as they go down.
+Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. While recording it has an accent ring and shows the modifiers as they go down. Without a shortcut it says "Add Shortcut" in the secondary colour. A button before it goes back to the default (↺) or removes the shortcut (✕). Problems that need attention but do not stop anything are orange.
 
 ### Menu bar item
 

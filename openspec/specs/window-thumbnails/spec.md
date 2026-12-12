@@ -22,15 +22,15 @@ The panel SHALL appear with whatever thumbnails are already cached and SHALL fil
 
 #### Scenario: Cold cache
 - **WHEN** the switcher is shown and no thumbnail has been captured yet
-- **THEN** the panel appears immediately with app icons in the slots
-- **AND** each thumbnail replaces its icon when its capture completes, with no tile moving
+- **THEN** the panel appears immediately with app icons, titles and placeholders
+- **AND** each thumbnail replaces its placeholder when its capture completes, with nothing else moving
 
 #### Scenario: Warm cache
 - **WHEN** the switcher is shown and a window was captured earlier
 - **THEN** its tile shows the earlier image in the first frame and updates it when the new capture completes
 
 ### Requirement: Windows that cannot be captured keep their last image
-A minimised window, or a window whose capture fails, SHALL show its most recent thumbnail if one exists and its app icon otherwise.
+A minimised window, or a window whose capture fails, SHALL show its most recent thumbnail if one exists and a placeholder with its app icon otherwise.
 
 #### Scenario: Minimised after being seen
 - **WHEN** a window was captured and is then minimised
@@ -38,7 +38,7 @@ A minimised window, or a window whose capture fails, SHALL show its most recent 
 
 #### Scenario: Never captured
 - **WHEN** a minimised window has never been captured
-- **THEN** its tile shows the app icon
+- **THEN** its tile shows the placeholder and the app icon
 
 ### Requirement: Capturing is bounded
 Captures SHALL run only while the switcher panel is visible, no more than two at once, and thumbnails of windows that close SHALL be discarded.

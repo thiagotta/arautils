@@ -80,7 +80,7 @@ import Testing
         let wide = metrics.tileWidth(aspect: 10, slotHeight: 100)
         let tall = metrics.tileWidth(aspect: 0.1, slotHeight: 100)
         #expect(wide == CGFloat(236))
-        #expect(tall == CGFloat(116))
+        #expect(tall == CGFloat(136))
     }
 
     @Test func movingBetweenRowsPicksTheNearestTile() {

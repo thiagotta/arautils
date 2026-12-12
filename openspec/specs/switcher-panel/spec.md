@@ -105,26 +105,30 @@ The panel SHALL appear, change selection and disappear without animation.
 - **THEN** the panel is fully visible in a single frame
 
 ### Requirement: Tiles show a thumbnail when one is available
-A tile SHALL show its window's thumbnail in place of the large app icon whenever a thumbnail is available, scaled to fit the tile's slot without distortion, while keeping the small app icon beside the title.
+With thumbnails enabled, a tile SHALL show its window's thumbnail, scaled to fit the slot without distortion, with the app's icon over the bottom-left corner of the slot and the title beside the icon. The icon SHALL be large enough to recognise the app at a glance. With thumbnails off, the icon SHALL be in the middle of the slot and the title below it.
 
 #### Scenario: Thumbnail available
 - **WHEN** a thumbnail exists for a listed window
-- **THEN** its tile shows the thumbnail, undistorted, with the small app icon and title beneath
+- **THEN** its tile shows the thumbnail, undistorted, with the app icon over its corner and the title beside the icon
 
 #### Scenario: No thumbnail
-- **WHEN** no thumbnail exists for a listed window
-- **THEN** its tile shows the large app icon in the slot
+- **WHEN** thumbnails are enabled and none exists for a listed window
+- **THEN** its tile shows a placeholder in the slot, with the icon and title where they are on other tiles
+
+#### Scenario: Thumbnails off
+- **WHEN** Screen Recording is not allowed
+- **THEN** each tile shows its app icon once, in the middle
 
 ### Requirement: Tiles take the shape of their window
-When thumbnails are enabled, a tile's width SHALL follow its window's aspect ratio, limited to between 1.0 and 2.2 times the slot height, and SHALL NOT change while the panel is visible.
+When thumbnails are enabled, a tile's width SHALL follow its window's aspect ratio, limited to between 1.2 and 2.2 times the slot height, and SHALL NOT change while the panel is visible.
 
 #### Scenario: Wide and tall windows
 - **WHEN** an ultra-wide window and a tall narrow window are listed
 - **THEN** the wide window's tile is wider than the tall window's, and both stay within the limits
 
 #### Scenario: Capture arrives
-- **WHEN** a thumbnail arrives for a tile that was showing an icon
-- **THEN** the tile keeps its frame
+- **WHEN** a thumbnail arrives for a tile that was showing a placeholder
+- **THEN** the tile keeps its frame, and its icon and title stay where they are
 
 ### Requirement: Tiles say which desktop a window is on
 A tile for a window on another ordinary desktop SHALL show that desktop's name, shortened to its number when the tile is too narrow. Windows on a Space that is showing, and full-screen windows, SHALL NOT show it.
