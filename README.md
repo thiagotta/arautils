@@ -18,6 +18,10 @@ Requirements: macOS 26 on Apple Silicon. Built with Swift 6 and Swift Package Ma
 | ⇧⇥ / ← while holding ⌥ | Previous window |
 | Release ⌥ | Switch to the selected window |
 | Escape | Cancel |
+| W, M, F while holding ⌥ | Close (with its tabs), minimise or make full screen the selected window |
+| H, Q while holding ⌥ | Hide or quit its app |
+
+With the pointer: click a window to switch to it, use the buttons on its tile, or middle-click to close it. After an action the ring is grey, and releasing ⌥ leaves you where you were.
 
 AraUtils needs the **Accessibility** permission to see and focus windows. It asks on first launch and starts working as soon as you allow it.
 

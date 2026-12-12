@@ -11,12 +11,15 @@ final class TileView: NSView {
     private let thumbnailView = ThumbnailView()
     private let badge = BadgeView()
     private let desktopLabel = DesktopLabelView()
+    private let controls = WindowControlsView()
     private let labelIcon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private var slotHeight: CGFloat = 112
 
     /// Called when assistive technology presses the tile.
     var onPress: (() -> Void)?
+    /// Called when assistive technology chooses one of the tile's actions.
+    var onAction: ((WindowAction) -> Void)?
 
     /// The window's picture. Setting it replaces the large icon without moving anything.
     var thumbnail: CGImage? {
@@ -31,6 +34,26 @@ final class TileView: NSView {
 
     var isSelected = false {
         didSet { if isSelected != oldValue { needsDisplay = true } }
+    }
+
+    /// Whether releasing the hold modifier will switch to this tile when it is selected.
+    var isArmed = true {
+        didSet { if isArmed != oldValue { needsDisplay = true } }
+    }
+
+    /// Close, minimise and full-screen buttons, shown in place of the state badge.
+    var showsControls = false {
+        didSet {
+            guard showsControls != oldValue else { return }
+            controls.isHidden = !showsControls
+            badge.alphaValue = showsControls ? 0 : 1
+            needsLayout = true
+        }
+    }
+
+    /// The button at a point in the tile's coordinates, if the buttons are showing.
+    func control(at point: NSPoint) -> WindowAction? {
+        showsControls ? controls.action(at: controls.convert(point, from: self)) : nil
     }
 
     override init(frame: NSRect) {
@@ -51,6 +74,8 @@ final class TileView: NSView {
         slot.addSubview(thumbnailView)
         slot.addSubview(badge)
         slot.addSubview(desktopLabel)
+        controls.isHidden = true
+        slot.addSubview(controls)
 
         labelIcon.imageScaling = .scaleProportionallyUpOrDown
         addSubview(labelIcon)
@@ -84,10 +109,22 @@ final class TileView: NSView {
         slotIcon.image = icon
         labelIcon.image = icon
         label.stringValue = window.displayTitle
-        badge.state = window.state
         desktopLabel.desktop = window.otherDesktop
         toolTip = window.displayTitle == window.appName ? window.appName : "\(window.appName) — \(window.displayTitle)"
+        showState(of: window, position: position, total: total)
+    }
+
+    /// Updates what depends on the window's state, which can change while the tile is on screen.
+    func showState(of window: WindowSnapshot, position: Int, total: Int) {
+        badge.state = window.state
+        controls.target = window
         setAccessibilityLabel(SelectionAnnouncement.text(for: window, position: position, total: total))
+        setAccessibilityCustomActions(WindowAction.allCases.map { action in
+            NSAccessibilityCustomAction(name: action.title(for: window)) { [weak self] in
+                MainActor.assumeIsolated { self?.onAction?(action) }
+                return true
+            }
+        })
         needsLayout = true
     }
 
@@ -104,8 +141,13 @@ final class TileView: NSView {
         layoutThumbnail()
         // The slot is not flipped, so "top-leading" is measured from its top edge.
         badge.frame = NSRect(x: 6, y: slot.bounds.height - 6 - BadgeView.side, width: BadgeView.side, height: BadgeView.side)
-        let room = slot.bounds.width - 12 - (badge.isHidden ? 0 : BadgeView.side + Tokens.Space.xs)
+        controls.frame = NSRect(
+            x: 6, y: badge.frame.minY, width: WindowControlsView.width, height: BadgeView.side
+        )
+        let leading = showsControls ? WindowControlsView.width : badge.isHidden ? 0 : BadgeView.side
+        let room = slot.bounds.width - 12 - (leading > 0 ? leading + Tokens.Space.xs : 0)
         let width = desktopLabel.fit(in: room)
+        desktopLabel.alphaValue = width <= room ? 1 : 0
         desktopLabel.frame = NSRect(x: slot.bounds.width - 6 - width, y: badge.frame.minY, width: width, height: BadgeView.side)
 
         let rowY = slot.frame.maxY + Tokens.Space.sm
@@ -140,8 +182,9 @@ final class TileView: NSView {
     override func updateLayer() {
         guard let layer else { return }
         withoutAnimation {
-            layer.backgroundColor = isSelected ? Tokens.Color.selectionFill.cgColor : NSColor.clear.cgColor
-            layer.borderColor = Tokens.Color.selectionRing.cgColor
+            let fill = isArmed ? Tokens.Color.selectionFill : Tokens.Color.restingFill
+            layer.backgroundColor = isSelected ? fill.cgColor : NSColor.clear.cgColor
+            layer.borderColor = (isArmed ? Tokens.Color.selectionRing : Tokens.Color.restingRing).cgColor
             layer.borderWidth = isSelected ? Tokens.selectionRingWidth : 0
             slot.layer?.backgroundColor = Tokens.Color.placeholderFill.cgColor
         }
@@ -300,5 +343,74 @@ final class DesktopLabelView: NSView {
         layer?.backgroundColor = Tokens.Color.badgeFill.cgColor
         layer?.borderColor = Tokens.Color.badgeOutline.cgColor
         layer?.borderWidth = 1 / max(1, window?.backingScaleFactor ?? 2)
+    }
+}
+
+/// Close, minimise and full-screen buttons, in the order and colours of a window's own.
+@MainActor
+final class WindowControlsView: NSView {
+    static let actions: [WindowAction] = [.close, .minimize, .fullscreen]
+    static let gap = Tokens.Space.xs
+    static let width = CGFloat(actions.count) * BadgeView.side + CGFloat(actions.count - 1) * gap
+
+    private let buttons: [NSImageView]
+
+    /// The window the buttons act on; its state decides their symbols.
+    var target: WindowSnapshot? {
+        didSet { if target != oldValue { updateSymbols() } }
+    }
+
+    override init(frame: NSRect) {
+        buttons = Self.actions.map { _ in NSImageView() }
+        super.init(frame: frame)
+        for (index, button) in buttons.enumerated() {
+            button.wantsLayer = true
+            button.layer?.cornerRadius = BadgeView.side / 2
+            button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
+            button.contentTintColor = Tokens.Color.controlSymbol
+            button.imageScaling = .scaleNone
+            button.frame = Self.frame(of: index)
+            // The tile offers the same actions to assistive technology itself.
+            button.setAccessibilityElement(false)
+            addSubview(button)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private static func frame(of index: Int) -> NSRect {
+        NSRect(x: CGFloat(index) * (BadgeView.side + gap), y: 0, width: BadgeView.side, height: BadgeView.side)
+    }
+
+    /// The gaps belong to the buttons beside them, so a near miss does not switch windows.
+    func action(at point: NSPoint) -> WindowAction? {
+        guard bounds.insetBy(dx: -Self.gap / 2, dy: -Self.gap / 2).contains(point) else { return nil }
+        let index = Int((point.x + Self.gap / 2) / (BadgeView.side + Self.gap))
+        return Self.actions[min(max(index, 0), Self.actions.count - 1)]
+    }
+
+    private func updateSymbols() {
+        guard let target else { return }
+        for (action, button) in zip(Self.actions, buttons) {
+            let symbol = switch action {
+            case .minimize: target.isMinimized ? "plus" : "minus"
+            case .fullscreen: target.isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+            default: "xmark"
+            }
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        let colors = [Tokens.Color.controlClose, Tokens.Color.controlMinimize, Tokens.Color.controlFullscreen]
+        for (button, color) in zip(buttons, colors) { button.layer?.backgroundColor = color.cgColor }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }

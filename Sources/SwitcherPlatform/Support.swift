@@ -75,7 +75,12 @@ public final class SwitcherKeyboard: SessionInput {
     /// ↑ (-1) or ↓ (+1).
     public var onMoveRows: (@MainActor (Int) -> Void)?
     public var onCancel: (@MainActor () -> Void)?
+    public var onAction: (@MainActor (WindowAction) -> Void)?
     public var onHoldChanged: (@MainActor (Bool) -> Void)?
+
+    private static let actionKeys: [(Character, WindowAction)] = [
+        ("w", .close), ("m", .minimize), ("f", .fullscreen), ("h", .hideApp), ("q", .quitApp),
+    ]
 
     /// The modifier that is held for the duration of a session.
     public let hold: Modifiers = .option
@@ -96,6 +101,8 @@ public final class SwitcherKeyboard: SessionInput {
     @discardableResult
     public func activate() -> Bool {
         guard !isActive else { return true }
+        // Reading the layout is slow the first time only; do it before the first session needs it.
+        _ = KeyboardLayout.keyCode(for: "w")
         let tab = KeyCombo(keyCode: KeyCode.tab, modifiers: hold)
         let forward = hotkeys.register(tab) { [weak self] time in
             self?.onTrigger?(.forward, time)
@@ -140,11 +147,17 @@ public final class SwitcherKeyboard: SessionInput {
 
     public func sessionDidBegin() {
         guard sessionKeys.isEmpty else { return }
-        func add(_ keyCode: UInt32, repeats: Bool = true, _ action: @escaping @MainActor () -> Void) {
+        func add(
+            _ keyCode: UInt32, repeats: Bool = true, withCommand: Bool = false, _ action: @escaping @MainActor () -> Void
+        ) {
             let combo = KeyCombo(keyCode: keyCode, modifiers: hold)
             // Shift may still be held from stepping backwards, so capture both variants.
-            for variant in [combo, combo.adding(.shift)] {
+            var variants = [combo, combo.adding(.shift)]
+            if withCommand { variants += variants.map { $0.adding(.command) } }
+            for variant in variants {
                 let handler: HotkeyCenter.Handler = { [weak self] _ in
+                    // A ⇥ still held down must not move the selection away from what this key did.
+                    self?.repeater.stop()
                     action()
                     if repeats { self?.repeatWhileHeld(keyCode, action) }
                 }
@@ -158,6 +171,12 @@ public final class SwitcherKeyboard: SessionInput {
         add(KeyCode.leftArrow) { [weak self] in self?.onMove?(.backward) }
         add(KeyCode.downArrow) { [weak self] in self?.onMoveRows?(1) }
         add(KeyCode.upArrow) { [weak self] in self?.onMoveRows?(-1) }
+        for (letter, action) in Self.actionKeys {
+            guard let keyCode = KeyboardLayout.keyCode(for: letter) else { continue }
+            // ⌘W out of habit would otherwise reach the app in front as ⌥⌘W, which closes all its
+            // windows.
+            add(keyCode, repeats: false, withCommand: true) { [weak self] in self?.onAction?(action) }
+        }
     }
 
     public func sessionDidEnd() {

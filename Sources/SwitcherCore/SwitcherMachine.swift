@@ -26,12 +26,17 @@ public struct SwitcherMachine: Equatable, Sendable {
         case cancel
         /// The show delay ran out.
         case showDelayElapsed
-        /// The window at this index closed during the session.
-        case itemRemoved(at: Int)
+        /// The window at this index closed during the session. `asked` when the user closed it, or
+        /// quit its app, from the switcher.
+        case itemRemoved(at: Int, asked: Bool = false)
         /// Select this index directly (pointer hover, row navigation).
         case select(Int)
         /// Switch to this index now and close the session (click).
         case activate(Int)
+        /// Act on the window at this index, or on the selected one when nil.
+        case act(WindowAction, at: Int?)
+        /// An action on the window at this index had no effect.
+        case actionHadNoEffect(at: Int)
     }
 
     public enum Effect: Equatable, Sendable {
@@ -45,6 +50,10 @@ public struct SwitcherMachine: Equatable, Sendable {
         case removeItem(at: Int, selection: Int?)
         /// Switch to the window at this index.
         case commit(Int)
+        /// Act on the window at this index.
+        case perform(WindowAction, at: Int)
+        /// Show whether releasing the hold modifier will switch to the selection.
+        case setArmed(Bool)
         /// The session closed: hide the panel, release session keys, stop timers.
         case endSession
     }
@@ -52,6 +61,9 @@ public struct SwitcherMachine: Equatable, Sendable {
     public private(set) var phase: Phase = .idle
     public private(set) var count = 0
     public private(set) var selection: Int?
+    /// Whether releasing the hold modifier switches to the selection. An action disarms it, so
+    /// that a window just minimised is not brought straight back; choosing a window arms it.
+    public private(set) var isArmed = true
 
     public init() {}
 
@@ -72,7 +84,7 @@ public struct SwitcherMachine: Equatable, Sendable {
             guard let current = selection, count > 0 else { return [] }
             let next = (current + (direction == .forward ? 1 : count - 1)) % count
             selection = next
-            return phase == .visible && next != current ? [.select(next)] : []
+            return (phase == .visible && next != current ? [.select(next)] : []) + arm()
 
         case (.pending, .showDelayElapsed):
             phase = .visible
@@ -82,7 +94,7 @@ public struct SwitcherMachine: Equatable, Sendable {
             return []
 
         case (_, .holdReleased):
-            let chosen = selection
+            let chosen = isArmed ? selection : nil
             reset()
             return (chosen.map { [.commit($0)] } ?? []) + [.endSession]
 
@@ -93,15 +105,39 @@ public struct SwitcherMachine: Equatable, Sendable {
         case (_, .select(let index)):
             guard index >= 0, index < count, index != selection else { return [] }
             selection = index
-            return phase == .visible ? [.select(index)] : []
+            return (phase == .visible ? [.select(index)] : []) + arm()
+
+        case (.visible, .act(let action, let requested)):
+            guard let index = requested ?? selection, index >= 0, index < count else { return [] }
+            var effects: [Effect] = []
+            if index != selection {
+                selection = index
+                effects.append(.select(index))
+            }
+            if isArmed {
+                isArmed = false
+                effects.append(.setArmed(false))
+            }
+            return effects + [.perform(action, at: index)]
+
+        case (.pending, .act):
+            // The user has not seen which window is selected yet.
+            return []
+
+        case (_, .actionHadNoEffect(let index)):
+            return index == selection ? arm() : []
 
         case (_, .activate(let index)):
             guard index >= 0, index < count else { return [] }
             reset()
             return [.commit(index), .endSession]
 
-        case (_, .itemRemoved(let index)):
+        case (_, .itemRemoved(let index, let asked)):
             guard index >= 0, index < count else { return [] }
+            // The next window takes the ring without having been chosen. The ring may have been
+            // armed again in the meantime, when the window took long to go.
+            let disarms = asked && index == selection && isArmed
+            if disarms { isArmed = false }
             count -= 1
             if count == 0 {
                 selection = nil
@@ -112,11 +148,19 @@ public struct SwitcherMachine: Equatable, Sendable {
                     selection = min(current, count - 1)
                 }
             }
-            return phase == .visible ? [.removeItem(at: index, selection: selection)] : []
+            guard phase == .visible else { return [] }
+            return [.removeItem(at: index, selection: selection)] + (disarms ? [.setArmed(false)] : [])
         }
     }
 
+    private mutating func arm() -> [Effect] {
+        guard !isArmed else { return [] }
+        isArmed = true
+        return phase == .visible ? [.setArmed(true)] : []
+    }
+
     private mutating func reset() {
+        isArmed = true
         phase = .idle
         count = 0
         selection = nil

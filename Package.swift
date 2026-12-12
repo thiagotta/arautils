@@ -24,6 +24,7 @@ let package = Package(
 
         .testTarget(name: "AraCoreTests", dependencies: ["AraCore"]),
         .testTarget(name: "SwitcherCoreTests", dependencies: ["SwitcherCore", "AraCore"]),
+        .testTarget(name: "SwitcherUITests", dependencies: ["SwitcherUI", "SwitcherCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

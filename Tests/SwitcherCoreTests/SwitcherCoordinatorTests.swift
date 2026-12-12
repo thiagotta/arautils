@@ -22,6 +22,8 @@ import Testing
     func index(from index: Int, movingRows delta: Int) -> Int? { rowTargets[index * 10 + delta] }
     func select(_ index: Int) { log.append("select \(index)") }
     func remove(at index: Int, selection: Int?) { log.append("remove \(index) sel=\(selection.map(String.init) ?? "nil")") }
+    func update(_ window: WindowSnapshot, at index: Int) { log.append("update \(index) \(window.state.map { "\($0)" } ?? "normal")") }
+    func setArmed(_ isArmed: Bool) { log.append(isArmed ? "armed" : "disarmed") }
     func dismiss() { log.append("dismiss") }
 }
 
@@ -52,6 +54,18 @@ import Testing
 @MainActor private final class FakeFocuser: WindowFocusing {
     var focused: [UInt32] = []
     func focus(_ window: WindowSnapshot) { focused.append(window.id.raw) }
+}
+
+@MainActor private final class FakeActions: WindowActing {
+    var performed: [String] = []
+    var accepts = true
+    /// Keeps completions for the test to call later.
+    var holdsBack = false
+    var pending: [@MainActor (Bool) -> Void] = []
+    func perform(_ action: WindowAction, on window: WindowSnapshot, completion: @escaping @MainActor (Bool) -> Void) {
+        performed.append("\(action) \(window.id.raw)")
+        if holdsBack { pending.append(completion) } else { completion(accepts) }
+    }
 }
 
 @MainActor private final class FakeInput: SessionInput {
@@ -112,6 +126,7 @@ import Testing
     let input = FakeInput()
     let scheduler = FakeScheduler()
     let thumbnails = FakeThumbnails()
+    let actions = FakeActions()
     let coordinator: SwitcherCoordinator
 
     init(windows: [UInt32] = [1, 2, 3], focused: UInt32? = 1, thumbnailsEnabled: Bool = false) {
@@ -120,8 +135,15 @@ import Testing
         catalog.focusedWindow = focused.map(WindowID.init)
         coordinator = SwitcherCoordinator(
             catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler,
-            thumbnails: thumbnails
+            thumbnails: thumbnails, actions: actions
         )
+    }
+
+    func release() { coordinator.holdChanged(isDown: false) }
+
+    func close(_ id: UInt32) {
+        catalog.orderedWindows.removeAll { $0.id.raw == id }
+        coordinator.catalogDidChange()
     }
 
     /// Opens a session and lets the show delay pass.
@@ -373,6 +395,209 @@ import Testing
         h.show()
         #expect(h.thumbnails.requested == [[2, 1]])
         #expect(h.presenter.presentedThumbnails?.keys.map(\.raw) == [3])
+    }
+
+    // MARK: Window actions
+
+    @Test func closingRemovesTheTileAndReleaseStaysPut() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close 2"])
+        h.close(2)
+        #expect(h.presenter.log.suffix(2) == ["disarmed", "remove 1 sel=1"])
+        h.scheduler.advance(by: 2)
+        #expect(h.presenter.log.last == "remove 1 sel=1", "a closed window does not arm its neighbour")
+        h.release()
+        #expect(h.focuser.focused.isEmpty)
+    }
+
+    @Test func aWindowThatStaysCanBeSwitchedToAfterASecond() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.close)
+        h.scheduler.advance(by: 0.9)
+        #expect(h.presenter.log.last == "disarmed")
+        h.scheduler.advance(by: 0.2)
+        #expect(h.presenter.log.last == "armed")
+        h.release()
+        #expect(h.focuser.focused == [2])
+    }
+
+    @Test func anImpatientSecondPressIsNotSentOn() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.close)
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close 2"])
+        h.close(2)
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close 2"], "the next window only just took the ring")
+        h.scheduler.advance(by: 0.35)
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close 2", "close 3"], "by now it is a choice")
+    }
+
+    @Test func movingOnAfterACloseAcceptsKeysAtOnce() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.coordinator.act(.close)
+        h.close(2)
+        h.coordinator.move(.forward)
+        h.coordinator.act(.quitApp)
+        #expect(h.actions.performed == ["close 2", "quitApp 4"])
+    }
+
+    @Test func anotherWindowClosingByItselfDoesNotHoldKeysBack() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.show()
+        h.close(4)
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close 2"])
+    }
+
+    @Test func aSlowCloseDoesNotArmTheNextWindow() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.close)
+        h.scheduler.advance(by: 1.5)
+        #expect(h.presenter.log.last == "armed")
+        h.close(2)
+        #expect(h.presenter.log.last == "disarmed")
+        h.release()
+        #expect(h.focuser.focused.isEmpty)
+    }
+
+    @Test func goingBackToTheFirstWindowAfterAnActionSwitchesToIt() {
+        let h = Harness()
+        h.show()
+        h.coordinator.move(.backward)
+        h.coordinator.act(.minimize)
+        h.coordinator.move(.forward)
+        h.coordinator.move(.backward)
+        h.release()
+        #expect(h.focuser.focused == [1])
+    }
+
+    @Test func aLateRefusalOfAnEarlierRequestIsIgnored() {
+        let h = Harness()
+        h.actions.holdsBack = true
+        h.show()
+        h.coordinator.act(.hideApp)
+        h.coordinator.act(.hideApp)
+        h.actions.pending[0](false)
+        #expect(h.presenter.log.last == "disarmed")
+        h.actions.pending[1](false)
+        #expect(h.presenter.log.last == "armed")
+    }
+
+    @Test func aRefusalDoesNotForgetACloseUnderWay() {
+        let h = Harness()
+        h.actions.holdsBack = true
+        h.show()
+        h.coordinator.act(.close)
+        h.coordinator.act(.fullscreen)
+        h.actions.pending[1](false)
+        #expect(h.presenter.log.last == "disarmed")
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close 2", "fullscreen 2"])
+    }
+
+    @Test func runningOutOfPatienceDoesNotUndoALaterAction() {
+        for (first, second) in [(WindowAction.quitApp, WindowAction.hideApp), (.close, .minimize)] {
+            let h = Harness()
+            h.show()
+            h.coordinator.act(first)
+            h.coordinator.act(second)
+            h.scheduler.advance(by: 4)
+            #expect(h.presenter.log.last == "disarmed")
+            h.release()
+            #expect(h.focuser.focused.isEmpty, "\(second) must not be undone by releasing")
+        }
+    }
+
+    @Test func aRefusedSecondActionLeavesTheFirstItsPatience() {
+        let h = Harness()
+        h.actions.holdsBack = true
+        h.show()
+        h.coordinator.act(.close)
+        h.coordinator.act(.fullscreen)
+        h.actions.pending[1](false)
+        #expect(h.presenter.log.last == "disarmed")
+        h.scheduler.advance(by: 1.1)
+        #expect(h.presenter.log.last == "armed")
+    }
+
+    @Test func quittingIsStillPossibleWhileAWindowCloses() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.close)
+        h.coordinator.act(.quitApp)
+        h.coordinator.act(.close)
+        h.coordinator.act(.quitApp)
+        #expect(h.actions.performed == ["close 2", "quitApp 2"])
+    }
+
+    @Test func quittingWaitsForTheWindowsThatAsk() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.quitApp)
+        h.close(2)
+        h.scheduler.advance(by: 2)
+        #expect(h.presenter.log.last == "remove 1 sel=1")
+        h.scheduler.advance(by: 1.5)
+        #expect(h.presenter.log.last == "armed", "window 3 of the same app is still there with its question")
+        h.release()
+        #expect(h.focuser.focused == [3])
+    }
+
+    @Test func aRefusedActionArmsAtOnce() {
+        let h = Harness()
+        h.actions.accepts = false
+        h.show()
+        h.coordinator.act(.fullscreen)
+        #expect(h.presenter.log.suffix(2) == ["disarmed", "armed"])
+    }
+
+    @Test func minimisingUpdatesTheTileAndReleaseLeavesItMinimised() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.minimize)
+        h.catalog.orderedWindows[1].isMinimized = true
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.last == "update 1 minimized")
+        h.scheduler.advance(by: 5)
+        h.release()
+        #expect(h.focuser.focused.isEmpty)
+    }
+
+    @Test func titlesAndDesktopsStayFixedDuringASession() {
+        let h = Harness()
+        h.show()
+        h.catalog.orderedWindows[1].title = "New title"
+        h.catalog.orderedWindows[1].otherSpace = .desktop(2)
+        let before = h.presenter.log
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log == before)
+    }
+
+    @Test func aStateChangeBeforeThePanelShowsIsIncluded() {
+        let h = Harness()
+        h.coordinator.trigger(.forward)
+        h.catalog.orderedWindows[1].isMinimized = true
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.isEmpty)
+    }
+
+    @Test func endingTheSessionForgetsWhatWasUnderWay() {
+        let h = Harness()
+        h.show()
+        h.coordinator.act(.quitApp)
+        h.release()
+        h.show()
+        let log = h.presenter.log
+        h.scheduler.advance(by: 5)
+        #expect(h.presenter.log == log)
     }
 
     @Test func choosingAWindowElsewhereAlwaysSwitchesToIt() {

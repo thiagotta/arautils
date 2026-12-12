@@ -72,6 +72,11 @@ public final class AXWindowSource: CatalogProviding {
         for pid in apps.keys { scheduleScan(pid, after: 0) }
     }
 
+    /// Looks at one app again soon, for example after acting on one of its windows.
+    public func rescan(_ pid: pid_t) {
+        scheduleScan(pid, after: 0)
+    }
+
     /// Re-verifies everything now, whatever was tried before.
     private func resync(_ reason: String, startOver: Bool) {
         guard started else { return }

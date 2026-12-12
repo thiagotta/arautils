@@ -26,11 +26,14 @@ final class SwitcherFeature {
         let panel = self.panel ?? SwitcherPanelController(icon: { [icons] pid in icons.icon(for: pid) })
         self.panel = panel
         let focuser = WindowFocuser(element: { [source] id in source.element(for: id) })
+        let actor = WindowOperator(
+            element: { [source] id in source.element(for: id) }, rescan: { [source] pid in source.rescan(pid) }
+        )
         var configuration = SwitcherCoordinator.Configuration()
         configuration.showDelay = Tokens.Motion.showDelay
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            thumbnails: thumbnails, configuration: configuration
+            thumbnails: thumbnails, actions: actor, configuration: configuration
         )
         self.coordinator = coordinator
 
@@ -40,9 +43,11 @@ final class SwitcherFeature {
         keyboard.onMove = { [weak coordinator] direction in coordinator?.move(direction) }
         keyboard.onMoveRows = { [weak coordinator] delta in coordinator?.moveRows(delta) }
         keyboard.onCancel = { [weak coordinator] in coordinator?.cancel() }
+        keyboard.onAction = { [weak coordinator] action in coordinator?.act(action) }
         keyboard.onHoldChanged = { [weak coordinator] isDown in coordinator?.holdChanged(isDown: isDown) }
         panel.onPointerMoved = { [weak coordinator] index in coordinator?.pointerMoved(over: index) }
         panel.onPointerActivated = { [weak coordinator] index in coordinator?.pointerActivated(index) }
+        panel.onAction = { [weak coordinator] action, index in coordinator?.act(action, at: index) }
         panel.onClickOutside = { [weak coordinator] in coordinator?.pointerClickedOutside() }
 
         source.start()

@@ -25,6 +25,14 @@ public enum Tokens {
     public enum Color {
         public static var selectionFill: NSColor { .controlAccentColor.withAlphaComponent(0.22) }
         public static var selectionRing: NSColor { .controlAccentColor }
+        /// The selection after an action, when releasing the hold modifier will not switch to it.
+        public static var restingFill: NSColor { .labelColor.withAlphaComponent(0.10) }
+        public static var restingRing: NSColor { .secondaryLabelColor }
+        /// Hover controls use the colours of a window's own buttons.
+        public static var controlClose: NSColor { .systemRed }
+        public static var controlMinimize: NSColor { .systemYellow }
+        public static var controlFullscreen: NSColor { .systemGreen }
+        public static var controlSymbol: NSColor { NSColor(white: 0, alpha: 0.7) }
         public static var placeholderFill: NSColor { .labelColor.withAlphaComponent(0.06) }
         /// The same in light and dark: badges sit on window pictures, whose colours follow the
         /// window rather than the system appearance.

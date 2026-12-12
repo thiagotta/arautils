@@ -9,6 +9,9 @@ if let flag = arguments.firstIndex(of: "--snapshots"), arguments.indices.contain
 if arguments.contains(Permissions.screenRecordingStatusFlag) {
     exit(Permissions.screenRecordingStatusExitCode())
 }
+if arguments.contains(LiveCheck.flag) {
+    LiveCheck.run()
+}
 if arguments.contains("--diagnose") {
     exit(Diagnostics.run())
 }

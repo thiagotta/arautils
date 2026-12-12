@@ -4,7 +4,8 @@ import CoreGraphics
 ///
 /// The pointer is often resting where the panel appears, and a trackpad picks up stray touches
 /// while the user cycles with the keyboard. Hover therefore selects only once the pointer has
-/// travelled a real distance from where it was when the panel appeared; after that it stays open.
+/// travelled a real distance from where it was when the panel appeared; after that it stays open
+/// until the keyboard moves the selection or tiles move, which starts a new gate.
 public struct PointerGate: Equatable, Sendable {
     public static let defaultThreshold: CGFloat = 12
 

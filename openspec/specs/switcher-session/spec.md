@@ -26,7 +26,7 @@ Pressing ⌥⇥ SHALL start a session with the second window in the catalog orde
 - **THEN** a session starts with that window selected
 
 ### Requirement: The list is fixed for the duration of a session
-The windows offered and their order SHALL NOT change while a session is open, except that a window which closes SHALL be removed with the selection moving to the nearest remaining window.
+The windows offered and their order SHALL NOT change while a session is open, except that a window which closes SHALL be removed with the selection moving to the nearest remaining window. Whether a window is minimised, hidden or full screen SHALL be kept current.
 
 #### Scenario: Focus changes elsewhere during a session
 - **WHEN** a session is open and another window gains focus in the background
@@ -35,6 +35,10 @@ The windows offered and their order SHALL NOT change while a session is open, ex
 #### Scenario: Selected window closes
 - **WHEN** a session is open with B selected in A, B, C and B closes
 - **THEN** the list becomes A, C with C selected
+
+#### Scenario: State changes during a session
+- **WHEN** a listed window is minimised while a session is open
+- **THEN** its tile stays in place and shows the minimised badge
 
 ### Requirement: Cycle while holding
 While the session is open, each ⌥⇥ SHALL move the selection forward by one and each ⌥⇧⇥ backward by one, wrapping at both ends. ⌥→ and ⌥← SHALL do the same, with or without ⇧ held.
@@ -56,7 +60,7 @@ While the session is open, each ⌥⇥ SHALL move the selection forward by one a
 - **THEN** C is selected
 
 ### Requirement: Release commits
-Releasing ⌥ while a session is open SHALL end the session and switch to the selected window, regardless of which app is frontmost and whether ⇧ is still held.
+Releasing ⌥ while a session is open SHALL end the session and switch to the selected window, regardless of which app is frontmost and whether ⇧ is still held. After an action on a window, releasing ⌥ SHALL end the session without switching, until the selection is moved or the action turns out to have had no effect.
 
 #### Scenario: Commit
 - **WHEN** B is selected and the user releases ⌥
@@ -65,6 +69,18 @@ Releasing ⌥ while a session is open SHALL end the session and switch to the se
 #### Scenario: Release goes unnoticed
 - **WHEN** the system fails to report the release of ⌥ while a session is open
 - **THEN** the session still commits within 100 ms of the physical release
+
+#### Scenario: Release after an action
+- **WHEN** the user minimises the selected window from the switcher and releases ⌥
+- **THEN** the session ends, the window stays minimised and focus stays where it was
+
+#### Scenario: Slow close
+- **WHEN** a window the user closed goes only after the ring was back in the accent colour
+- **THEN** the next window is selected, and releasing ⌥ does not switch to it
+
+#### Scenario: Moving on after an action
+- **WHEN** the user closes a window, moves the selection to B and releases ⌥
+- **THEN** B is focused
 
 ### Requirement: Escape cancels
 Pressing Escape while a session is open SHALL end the session without changing the focused window, and the Escape keystroke SHALL NOT reach the frontmost app.
@@ -94,14 +110,14 @@ When the catalog is empty, summoning SHALL show the panel's empty state while �
 - **AND** releasing ⌥ closes it and changes nothing
 
 ### Requirement: Session keys exist only during a session
-The shortcuts for Escape and the arrow keys SHALL be captured only while a session is open.
+The shortcuts for Escape, the arrow keys and the window actions SHALL be captured only while a session is open.
 
 #### Scenario: Outside a session
 - **WHEN** no session is open and the user presses ⌥← in a text editor
 - **THEN** the text editor receives the keystroke
 
 ### Requirement: Moving the pointer over a tile selects it
-While the panel is visible, moving the pointer over a tile SHALL select that tile once the pointer has travelled at least 12 points since the panel appeared. A pointer that is resting where the panel appears, or that only jitters, SHALL NOT change the selection.
+While the panel is visible, moving the pointer over a tile SHALL select that tile once the pointer has travelled at least 12 points since the panel appeared, the keyboard last moved the selection, or a tile last went. A pointer that is resting where the panel appears, or that only jitters, SHALL NOT change the selection.
 
 #### Scenario: Pointer moves onto a tile
 - **WHEN** the panel is visible with B selected and the user moves the pointer onto C
@@ -113,6 +129,10 @@ While the panel is visible, moving the pointer over a tile SHALL select that til
 
 #### Scenario: Accidental nudge
 - **WHEN** the panel is visible with B selected and the pointer, resting over C, moves by 3 points
+- **THEN** B stays selected
+
+#### Scenario: Brushing the trackpad after using the keyboard
+- **WHEN** the pointer rests over C, the user selects B with the keyboard, and the pointer moves by 3 points
 - **THEN** B stays selected
 
 ### Requirement: Clicking a tile switches to it

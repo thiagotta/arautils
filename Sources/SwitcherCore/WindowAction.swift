@@ -1,0 +1,32 @@
+/// Something the user can do to a window, or to its app, without leaving the switcher.
+public enum WindowAction: Hashable, Sendable, CaseIterable {
+    case close
+    /// Minimise, or restore when already minimised.
+    case minimize
+    /// Enter full screen, or leave it.
+    case fullscreen
+    /// Hide the app, or show it when already hidden.
+    case hideApp
+    case quitApp
+
+    /// How long to wait for the window to go before concluding that it stays, for example because
+    /// its app asks about unsaved changes. Nil for actions that leave the window in the list.
+    public var patience: Double? {
+        switch self {
+        case .close: 1
+        case .quitApp: 3
+        case .minimize, .fullscreen, .hideApp: nil
+        }
+    }
+
+    /// The action's name for this window, as spoken by VoiceOver and shown in tooltips.
+    public func title(for window: WindowSnapshot) -> String {
+        switch self {
+        case .close: "Close"
+        case .minimize: window.isMinimized ? "Restore" : "Minimize"
+        case .fullscreen: window.isFullscreen ? "Exit Full Screen" : "Enter Full Screen"
+        case .hideApp: window.isAppHidden ? "Show App" : "Hide App"
+        case .quitApp: "Quit App"
+        }
+    }
+}

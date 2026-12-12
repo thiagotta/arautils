@@ -14,6 +14,9 @@ public final class SwitcherCoordinator {
         public var holdPollInterval: TimeInterval = 0.03
         /// Thumbnails are captured no taller than this, in pixels: the largest slot at 2×.
         public var thumbnailPixelHeight = 224
+        /// After the selected window goes and the next one takes its place, action keys are ignored
+        /// for this long, so a quick second press cannot hit a window the user did not choose.
+        public var settleInterval: TimeInterval = 0.3
         public init() {}
     }
 
@@ -23,6 +26,7 @@ public final class SwitcherCoordinator {
     private let input: SessionInput
     private let scheduler: Scheduling
     private let thumbnails: ThumbnailProviding?
+    private let actions: WindowActing?
     private let configuration: Configuration
 
     private var machine = SwitcherMachine()
@@ -31,13 +35,28 @@ public final class SwitcherCoordinator {
     private var pressedAt: TimeInterval = 0
     private var showTimer: Cancellable?
     private var pollTimer: Cancellable?
+    /// What was asked to go away: one window, or an app with all its windows.
+    private enum Departure: Hashable {
+        case window(WindowID)
+        case app(Int32)
+    }
+    /// Requests to go away that are under way, until it happens or patience runs out.
+    private var leaving: [Departure: Cancellable] = [:]
+    /// Everything asked to go away in this session, however long it takes.
+    private var asked: Set<Departure> = []
+    /// The number of the latest request that concerns each window, so that only the latest one can
+    /// arm the ring again.
+    private var latestRequest: [WindowID: Int] = [:]
+    private var requestNumber = 0
+    /// Action keys are ignored until then.
+    private var settledAt: TimeInterval = 0
     /// Counts sessions, so a thumbnail captured for an earlier session is not shown in this one.
     private var sessionNumber = 0
 
     public init(
         catalog: CatalogProviding, presenter: SwitcherPresenting, focuser: WindowFocusing,
         input: SessionInput, scheduler: Scheduling, thumbnails: ThumbnailProviding? = nil,
-        configuration: Configuration = Configuration()
+        actions: WindowActing? = nil, configuration: Configuration = Configuration()
     ) {
         self.catalog = catalog
         self.presenter = presenter
@@ -45,6 +64,7 @@ public final class SwitcherCoordinator {
         self.input = input
         self.scheduler = scheduler
         self.thumbnails = thumbnails
+        self.actions = actions
         self.configuration = configuration
     }
 
@@ -55,6 +75,7 @@ public final class SwitcherCoordinator {
     /// The trigger shortcut was pressed. `pressedAt` is the key press time on `Scheduling.now`'s clock.
     public func trigger(_ direction: SwitcherMachine.Direction, pressedAt: TimeInterval? = nil) {
         let span = PerfSpan("switcher.trigger")
+        settledAt = 0
         if !machine.isOpen {
             items = catalog.orderedWindows
             focusedAtStart = catalog.focusedWindow
@@ -69,6 +90,7 @@ public final class SwitcherCoordinator {
     }
 
     public func move(_ direction: SwitcherMachine.Direction) {
+        settledAt = 0
         run(.move(direction))
         checkHold()
     }
@@ -78,6 +100,7 @@ public final class SwitcherCoordinator {
     public func moveRows(_ delta: Int) {
         if machine.phase == .visible, let current = machine.selection,
            let target = presenter.index(from: current, movingRows: delta) {
+            settledAt = 0
             run(.select(target))
         }
         checkHold()
@@ -90,6 +113,7 @@ public final class SwitcherCoordinator {
     /// The pointer moved onto the tile at `index`.
     public func pointerMoved(over index: Int) {
         guard machine.phase == .visible else { return }
+        settledAt = 0
         run(.select(index))
     }
 
@@ -105,19 +129,44 @@ public final class SwitcherCoordinator {
         run(.cancel)
     }
 
+    /// Act on the selected window, or on the one at `index`.
+    public func act(_ action: WindowAction, at index: Int? = nil) {
+        guard index != nil || scheduler.now >= settledAt else { return }
+        let span = PerfSpan("switcher.action")
+        run(.act(action, at: index))
+        span.end()
+        checkHold()
+    }
+
     /// The modifier watcher saw the hold modifier change.
     public func holdChanged(isDown: Bool) {
         if !isDown { run(.holdReleased) }
     }
 
-    /// The catalog changed; drop windows that closed from an open session.
+    /// The catalog changed: in an open session, drop windows that closed and show the new state of
+    /// the others. Order, titles and desktops stay as they were when the session opened.
     public func catalogDidChange() {
-        let alive = Set(catalog.orderedWindows.map(\.id))
+        let current = catalog.orderedWindows
+        let alive = Set(current.map(\.id))
         thumbnails?.prune(keeping: alive)
         guard machine.isOpen else { return }
         for index in items.indices.reversed() where !alive.contains(items[index].id) {
-            items.remove(at: index)
-            run(.itemRemoved(at: index))
+            let window = items.remove(at: index)
+            leaving.removeValue(forKey: .window(window.id))?.cancel()
+            if !items.contains(where: { $0.pid == window.pid }) { leaving.removeValue(forKey: .app(window.pid))?.cancel() }
+            if index == machine.selection { settledAt = scheduler.now + configuration.settleInterval }
+            run(.itemRemoved(at: index, asked: asked.contains(.window(window.id)) || asked.contains(.app(window.pid))))
+        }
+        let latest = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for index in items.indices {
+            guard let window = latest[items[index].id] else { continue }
+            var item = items[index]
+            item.isMinimized = window.isMinimized
+            item.isAppHidden = window.isAppHidden
+            item.isFullscreen = window.isFullscreen
+            guard item != items[index] else { continue }
+            items[index] = item
+            if machine.phase == .visible { presenter.update(item, at: index) }
         }
     }
 
@@ -170,7 +219,18 @@ public final class SwitcherCoordinator {
             focuser.focus(target)
             span.end()
 
+        case .setArmed(let isArmed):
+            presenter.setArmed(isArmed)
+
+        case .perform(let action, let index):
+            perform(action, at: index)
+
         case .endSession:
+            leaving.values.forEach { $0.cancel() }
+            leaving = [:]
+            asked = []
+            latestRequest = [:]
+            settledAt = 0
             showTimer?.cancel()
             pollTimer?.cancel()
             showTimer = nil
@@ -181,6 +241,58 @@ public final class SwitcherCoordinator {
             items = []
             focusedAtStart = nil
         }
+    }
+
+    private func perform(_ action: WindowAction, at index: Int) {
+        guard let actions, items.indices.contains(index) else { return }
+        // Focus may move as a result, so going back to the first window is a switch like any other.
+        focusedAtStart = nil
+        let window = items[index]
+        let departure: Departure? = switch action {
+        case .close: .window(window.id)
+        case .quitApp: .app(window.pid)
+        case .minimize, .fullscreen, .hideApp: nil
+        }
+        // Asking again could press a button in the question the app is about to show.
+        if let departure, leaving[departure] != nil { return }
+        if action == .close, leaving[.app(window.pid)] != nil { return }
+
+        requestNumber += 1
+        let request = requestNumber
+        let concerned = action == .hideApp || action == .quitApp ? items.filter { $0.pid == window.pid } : [window]
+        let previous = latestRequest
+        for window in concerned { latestRequest[window.id] = request }
+        if let departure, let patience = action.patience {
+            asked.insert(departure)
+            leaving[departure] = scheduler.after(patience) { [weak self] in
+                self?.leaving[departure] = nil
+                self?.armIfNothingCame(of: request)
+            }
+        }
+        let session = sessionNumber
+        actions.perform(action, on: window) { [weak self] accepted in
+            guard !accepted, let self, self.sessionNumber == session else { return }
+            if let departure {
+                self.leaving.removeValue(forKey: departure)?.cancel()
+                self.asked.remove(departure)
+            }
+            self.armIfNothingCame(of: request)
+            // A refused request changed nothing, so an earlier one still under way counts again.
+            for window in concerned where self.latestRequest[window.id] == request {
+                self.latestRequest[window.id] = previous[window.id]
+            }
+        }
+    }
+
+    /// Nothing came of this request. If it is the latest that concerns the selected window, releasing
+    /// the hold modifier goes there: perhaps its app is asking a question.
+    private func armIfNothingCame(of request: Int) {
+        guard machine.isOpen, let index = machine.selection, items.indices.contains(index) else { return }
+        let selected = items[index]
+        guard latestRequest[selected.id] == request,
+              leaving[.window(selected.id)] == nil, leaving[.app(selected.pid)] == nil
+        else { return }
+        run(.actionHadNoEffect(at: index))
     }
 
     /// Captures what the user is looking at first: windows nearest the selection, then outwards.

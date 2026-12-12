@@ -78,7 +78,7 @@ struct OnboardingContent: View {
         } else if !isSwitcherRunning {
             "macOS did not give AraUtils the shortcut ⌥⇥. Another app may be using it: quit that app, then try again."
         } else {
-            "Hold ⌥ and press ⇥ to switch windows."
+            "Hold ⌥ and press ⇥ to switch windows. While the switcher is open, W closes a window, M minimizes it, F makes it full screen, H hides its app and Q quits it."
         }
     }
 

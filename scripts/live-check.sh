@@ -1,0 +1,32 @@
+#!/bin/bash
+# Runs AraUtils' real window code on the throwaway windows of a small test app, with AraUtils' own
+# permissions. Touches no other window and does not take focus. Needs Accessibility to be allowed.
+# The running copy of AraUtils is left alone.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work=".build/live-check"
+app="$work/AraTestWindows.app"
+rm -rf "$work" && mkdir -p "$app/Contents/MacOS"
+swiftc -swift-version 5 scripts/live-check/TestWindows.swift -o "$app/Contents/MacOS/AraTestWindows"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.arautils.TestWindows</string>
+<key>CFBundleName</key><string>AraTestWindows</string>
+<key>CFBundleExecutable</key><string>AraTestWindows</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+codesign --force --sign - "$app" 2>/dev/null
+
+# The test app writes its process id, so that only this copy is ever stopped.
+open -g -n "$app" --args "$PWD/$work/pid"
+trap '[[ -s "$work/pid" ]] && kill "$(cat "$work/pid")" 2>/dev/null || true' EXIT
+for _ in {1..50}; do [[ -s "$work/pid" ]] && break; sleep 0.1; done
+
+# Through Launch Services, so that AraUtils' own permissions apply.
+open -g -n -W --stdout "$PWD/$work/output.txt" --stderr "$PWD/$work/output.txt" build/AraUtils.app --args --live-check
+cat "$work/output.txt"
+! grep -q "✗" "$work/output.txt"

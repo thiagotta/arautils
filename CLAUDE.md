@@ -8,6 +8,7 @@ Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an
 - `scripts/build-app.sh [release|debug]` — builds and signs `build/AraUtils.app`. `scripts/run.sh [release|debug]` also relaunches it.
 - `scripts/diagnose.sh` — reports AraUtils' own permissions and which private symbols resolve.
 - `scripts/ux-snapshots.sh` — renders every surface from fixtures to `.build/ux-snapshots/*.png`.
+- `scripts/live-check.sh` — runs the real window actions on a throwaway test app, with AraUtils' own permissions.
 - `openspec validate <change> --strict` — validate a change.
 
 ## Rules

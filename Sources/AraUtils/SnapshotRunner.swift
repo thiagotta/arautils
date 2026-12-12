@@ -32,6 +32,7 @@ enum SnapshotRunner {
             ("thumbs-forty", 40, 22, true),
             ("spaces-five", 5, 1, true), ("spaces-fourteen", 14, 9, true), ("spaces-forty", 40, 22, true),
             ("spaces-icons", 14, 1, false),
+            ("controls-five", 5, 1, true), ("controls-spaces-five", 5, 2, true), ("acted-five", 5, 1, true),
         ]
         // Icon Services loads artwork lazily; draw every fixture icon once so no snapshot catches
         // a placeholder.
@@ -49,7 +50,8 @@ enum SnapshotRunner {
                 let url = directory.appendingPathComponent("switcher-\(item.name)-\(suffix).png")
                 if render(
                     count: item.count, selection: item.selection, thumbnails: item.thumbnails,
-                    severalDesktops: item.name.hasPrefix("spaces"), appearance: appearance, to: url) {
+                    severalDesktops: item.name.contains("spaces"),
+                    showsControls: item.name.hasPrefix("controls"), isArmed: !item.name.hasPrefix("acted"), appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
@@ -129,13 +131,16 @@ enum SnapshotRunner {
         return (try? png.write(to: url)) != nil
     }
 
-    private static func render(count: Int, selection: Int?, thumbnails: Bool, severalDesktops: Bool = false, appearance: NSAppearance, to url: URL) -> Bool {
+    private static func render(count: Int, selection: Int?, thumbnails: Bool, severalDesktops: Bool = false,
+        showsControls: Bool = false, isArmed: Bool = true, appearance: NSAppearance, to url: URL) -> Bool {
         let content = SwitcherContentView(backgroundStyle: .opaque, icon: SwitcherFixtures.icon)
         let windows = severalDesktops ? SwitcherFixtures.windowsOnSeveralDesktops(count) : SwitcherFixtures.windows(count)
         let size = content.show(
             items: windows, selection: selection,
             thumbnails: thumbnails ? SwitcherFixtures.thumbnails(for: windows) : nil, visibleSize: screen
         )
+        content.setArmed(isArmed)
+        if showsControls { content.showControls(on: selection) }
 
         let canvasFrame = NSRect(x: 0, y: 0, width: size.width + 2 * margin, height: size.height + 2 * margin)
         let canvas = BackdropView(frame: canvasFrame)

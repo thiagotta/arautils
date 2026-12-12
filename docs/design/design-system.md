@@ -42,6 +42,8 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Secondary text | `secondaryLabelColor` |
 | Selection fill | `controlAccentColor` at 22% |
 | Selection ring | `controlAccentColor`, 2 pt (3 pt under Increase Contrast) |
+| Resting selection (release will not switch) | ring `secondaryLabelColor`, fill `labelColor` at 10% |
+| Window controls | `systemRed`, `systemYellow`, `systemGreen`, with black symbols at 70% |
 | Hover fill | `labelColor` at 8% |
 | Thumbnail placeholder fill | `labelColor` at 6% |
 | Hairline | `separatorColor`, 1 physical pixel |
@@ -78,6 +80,10 @@ Borderless non-activating panel above all windows, centred on the screen with ke
 State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule in the badge fill. The fill does not follow the system appearance, because the thumbnail beneath it doesn't either.
 
 The desktop label sits in the slot's top-trailing corner, level with the state badge: an 18 pt capsule in the badge fill with 6 pt side padding and `type.desktopLabel`, reading "Desktop 2". It appears only for windows on another ordinary desktop, and shortens to the number when the full name does not fit beside the state badge.
+
+Window controls replace the state badge on the tile the pointer was moved onto: close, minimise, full screen, as 18 pt circles `space.xs` apart, in the order and colours of a window's own buttons. The desktop label makes way if it does not fit beside them.
+
+The selection ring says what releasing the hold modifier does: accent colour when it switches to the window, grey when it does not, which is the case after an action on that window.
 
 ### Onboarding / permission window
 

@@ -12,6 +12,10 @@ public protocol SwitcherPresenting: AnyObject {
     func remove(at index: Int, selection: Int?)
     /// Replaces one tile's picture in place, without moving anything.
     func setThumbnail(_ image: CGImage, for window: WindowID)
+    /// Shows a window's new state in place, without moving anything.
+    func update(_ window: WindowSnapshot, at index: Int)
+    /// Shows whether releasing the hold modifier will switch to the selection.
+    func setArmed(_ isArmed: Bool)
     /// The index reached by moving `delta` rows from `index` in the layout on screen, or nil at
     /// the edge or when nothing is shown.
     func index(from index: Int, movingRows delta: Int) -> Int?
@@ -41,6 +45,13 @@ public protocol ThumbnailProviding: AnyObject {
 @MainActor
 public protocol WindowFocusing: AnyObject {
     func focus(_ window: WindowSnapshot)
+}
+
+/// Carries out window actions. What really happened is reported by the catalog.
+@MainActor
+public protocol WindowActing: AnyObject {
+    /// `completion` is called once, with false when the window or app does not support the action.
+    func perform(_ action: WindowAction, on window: WindowSnapshot, completion: @escaping @MainActor (Bool) -> Void)
 }
 
 /// The keyboard side of a session: keys that exist only while a session is open, and the
