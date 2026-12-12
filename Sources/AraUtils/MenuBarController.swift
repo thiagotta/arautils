@@ -1,5 +1,6 @@
 import AppKit
 import AraPlatform
+import Combine
 
 /// How the menu bar icon shows whether the switcher is on.
 enum MenuBarIcon {
@@ -27,11 +28,19 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let permissions: Permissions
     private let status: SetupStatus
+    private let settings: SettingsStore
+    private let showSettings: () -> Void
     private let showPermissions: () -> Void
+    private var subscription: AnyCancellable?
 
-    init(permissions: Permissions, status: SetupStatus, showPermissions: @escaping () -> Void) {
+    init(
+        permissions: Permissions, status: SetupStatus, settings: SettingsStore,
+        showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void
+    ) {
         self.permissions = permissions
         self.status = status
+        self.settings = settings
+        self.showSettings = showSettings
         self.showPermissions = showPermissions
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -41,6 +50,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+
+        // Emits the current values immediately, then every change.
+        subscription = settings.$showsMenuBarIcon.combineLatest(status.$isSwitcherRunning)
+            .sink { [statusItem] isWanted, isRunning in
+                // While switching is off the icon appears anyway: that needs attention.
+                let isVisible = isWanted || !isRunning
+                if statusItem.isVisible != isVisible { statusItem.isVisible = isVisible }
+            }
     }
 
     func update(switcherRunning: Bool) {
@@ -54,13 +71,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         if !status.isSwitcherRunning {
             let reason = permissions.accessibilityGranted
-                ? "Switcher is off: ⌥⇥ is not available" : "Switcher is off until Accessibility is allowed"
+                ? "Switcher is off: \(settings.switcher.shortcut.display) is not available" : "Switcher is off until Accessibility is allowed"
             let line = NSMenuItem(title: reason, action: nil, keyEquivalent: "")
             line.isEnabled = false
             menu.addItem(line)
             menu.addItem(.separator())
         }
 
+        menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Permissions…", #selector(openPermissions)))
         menu.addItem(item("About AraUtils", #selector(openAbout)))
         menu.addItem(.separator())
@@ -72,6 +90,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         item.target = self
         return item
     }
+
+    @objc private func openSettings() { showSettings() }
 
     @objc private func openPermissions() { showPermissions() }
 
@@ -87,4 +107,25 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+/// Never seen, because the app has no Dock icon, but ⌘W, ⌘Q and ⌘, in its windows come from here.
+@MainActor
+enum MainMenu {
+    static func make(target: AnyObject, settings: Selector) -> NSMenu {
+        let app = NSMenu(title: "AraUtils")
+        let settingsItem = app.addItem(withTitle: "Settings…", action: settings, keyEquivalent: ",")
+        settingsItem.target = target
+        app.addItem(withTitle: "Quit AraUtils", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
+
+        let main = NSMenu()
+        for menu in [app, window] {
+            let item = main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+        }
+        return main
+    }
 }

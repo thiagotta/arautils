@@ -21,6 +21,8 @@ public final class SwitcherCoordinator {
         public var shiftTabInterval: TimeInterval = 0.3
         /// The two can also be reported in the opposite order, but then only just.
         public var reversedShiftTabInterval: TimeInterval = 0.05
+        /// Which windows are offered, applied when a session opens.
+        public var filter = WindowFilter()
         public init() {}
     }
 
@@ -31,7 +33,8 @@ public final class SwitcherCoordinator {
     private let scheduler: Scheduling
     private let thumbnails: ThumbnailProviding?
     private let actions: WindowActing?
-    private let configuration: Configuration
+    /// Changes apply from the next session on.
+    public var configuration: Configuration
 
     private var machine = SwitcherMachine()
     private var items: [WindowSnapshot] = []
@@ -85,7 +88,7 @@ public final class SwitcherCoordinator {
         let span = PerfSpan("switcher.trigger")
         settledAt = 0
         if !machine.isOpen {
-            items = catalog.orderedWindows
+            items = catalog.orderedWindows.filter(configuration.filter.admits)
             focusedAtStart = catalog.focusedWindow
             self.pressedAt = min(pressedAt ?? scheduler.now, scheduler.now)
             catalog.requestRefresh()

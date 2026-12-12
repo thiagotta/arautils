@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissions = Permissions()
     private let switcher = SwitcherFeature()
     private let status = SetupStatus()
+    private let settings = SettingsStore(defaults: .standard)
+    private let recorder = ShortcutRecorder()
+    private var settingsWindow: SettingsWindowController?
     private var menuBar: MenuBarController?
     private var onboarding: OnboardingWindowController?
     private var subscriptions: Set<AnyCancellable> = []
@@ -19,7 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        menuBar = MenuBarController(permissions: permissions, status: status) { [weak self] in self?.showOnboarding() }
+        NSApp.mainMenu = MainMenu.make(target: self, settings: #selector(openSettings))
+        menuBar = MenuBarController(
+            permissions: permissions, status: status, settings: settings,
+            showSettings: { [weak self] in self?.showSettings() },
+            showPermissions: { [weak self] in self?.showOnboarding() }
+        )
+        connectSettings()
         permissions.startMonitoring()
         // Emits the current value immediately, then every change.
         permissions.$accessibilityGranted
@@ -27,7 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] granted in self?.accessibilityChanged(granted) }
             .store(in: &subscriptions)
 
-        if !switcher.isRunning || CommandLine.arguments.contains(LaunchIdentity.showSetupFlag) { showOnboarding() }
+        if !switcher.isRunning || CommandLine.arguments.contains(LaunchIdentity.showSetupFlag) {
+            showOnboarding()
+        } else if recorder.conflict(of: settings.switcher.shortcut) != nil || (!settings.showsMenuBarIcon && !openedAtLogin()) {
+            // Either the shortcut may no longer work, or nothing else would show that AraUtils opened.
+            showSettings()
+        }
+    }
+
+    private func openedAtLogin() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
     }
 
     /// "Quit & Reopen" in System Settings quits the app but does not reliably open it again.
@@ -64,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// answer here it would look as if nothing happened.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         permissions.refresh()
-        showOnboarding()
+        if switcher.isRunning { showSettings() } else { showOnboarding() }
         return false
     }
 
@@ -76,16 +95,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             switcher.stop()
         }
+        showStatus()
+    }
+
+    private func showStatus() {
         status.isSwitcherRunning = switcher.isRunning
         menuBar?.update(switcherRunning: switcher.isRunning)
     }
 
+    // MARK: Settings
+
+    private func connectSettings() {
+        _ = switcher.setShortcut(settings.switcher.shortcut)
+        // Emits the current value immediately, then every change.
+        settings.$switcher
+            .removeDuplicates()
+            .sink { [weak self] in self?.switcher.apply($0) }
+            .store(in: &subscriptions)
+        recorder.setPaused = { [weak self] paused in
+            guard let self, !self.switcher.setShortcutPaused(paused) else { return }
+            // The shortcut was taken while it was free. Stopping makes the menu bar and the setup
+            // window say so.
+            self.switcher.stop()
+            self.accessibilityChanged(self.permissions.accessibilityGranted)
+        }
+        recorder.use = { [weak self] shortcut in self?.useShortcut(shortcut) ?? false }
+    }
+
+    private func useShortcut(_ shortcut: KeyCombo) -> Bool {
+        let previous = settings.switcher.shortcut
+        guard switcher.setShortcut(shortcut) else {
+            showStatus()
+            return false
+        }
+        settings.switcher.shortcut = shortcut
+        // Off although it is allowed to run: the old shortcut did not work. Try with the new one.
+        if !switcher.isRunning, permissions.accessibilityGranted {
+            accessibilityChanged(true)
+            if !switcher.isRunning {
+                _ = switcher.setShortcut(previous)
+                settings.switcher.shortcut = previous
+                return false
+            }
+        }
+        return true
+    }
+
+    @objc private func openSettings() { showSettings() }
+
+    private func showSettings(_ category: SettingsCategory? = nil) {
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController(store: settings, recorder: recorder) { [weak self] in self?.showOnboarding() }
+        }
+        // A shortcut that may not work is why the user is here, or should be.
+        let needsAttention = recorder.conflict(of: settings.switcher.shortcut) != nil
+        settingsWindow?.show(needsAttention ? .switcher : category)
+    }
+
     private func showOnboarding() {
         if onboarding == nil {
-            onboarding = OnboardingWindowController(permissions: permissions, status: status) { [weak self] in
-                guard let self else { return }
-                self.accessibilityChanged(self.permissions.accessibilityGranted)
-            }
+            onboarding = OnboardingWindowController(
+                permissions: permissions, status: status, settings: settings,
+                retry: { [weak self] in
+                    guard let self else { return }
+                    self.accessibilityChanged(self.permissions.accessibilityGranted)
+                },
+                changeShortcut: { [weak self] in self?.showSettings(.switcher) }
+            )
         }
         onboarding?.show()
     }

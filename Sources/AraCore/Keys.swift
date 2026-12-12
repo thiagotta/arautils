@@ -7,6 +7,15 @@ public struct Modifiers: OptionSet, Hashable, Sendable {
     public static let option = Modifiers(rawValue: 1 << 1)
     public static let control = Modifiers(rawValue: 1 << 2)
     public static let shift = Modifiers(rawValue: 1 << 3)
+
+    private static let names: [(Modifiers, symbol: String, name: String)] = [
+        (.control, "⌃", "Control"), (.option, "⌥", "Option"), (.shift, "⇧", "Shift"), (.command, "⌘", "Command"),
+    ]
+
+    /// The symbols in the order macOS writes them.
+    public var symbols: String { Self.names.filter { contains($0.0) }.map(\.symbol).joined() }
+    /// The names for assistive technology.
+    public var spoken: String { Self.names.filter { contains($0.0) }.map(\.name).joined(separator: " ") }
 }
 
 /// Virtual key codes that are the same on every keyboard layout.

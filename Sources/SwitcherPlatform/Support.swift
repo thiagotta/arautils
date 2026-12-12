@@ -84,8 +84,13 @@ public final class SwitcherKeyboard: SessionInput {
         ("w", .close), ("m", .minimize), ("f", .fullscreen), ("h", .hideApp), ("q", .quitApp),
     ]
 
-    /// The modifier that is held for the duration of a session.
-    public let hold: Modifiers = .option
+    /// The keys that act on windows, in the current keyboard layout.
+    public static var actionKeyCodes: [UInt32] { actionKeys.compactMap { KeyboardLayout.keyCode(for: $0.0) } }
+
+    /// What opens the switcher: its modifiers are held, its key is tapped.
+    public private(set) var shortcut = KeyCombo(keyCode: KeyCode.tab, modifiers: .option)
+    /// The modifiers held for the duration of a session.
+    public var hold: Modifiers { shortcut.modifiers }
 
     private let hotkeys = HotkeyCenter.shared
     private var triggerKeys: [HotkeyCenter.Registration] = []
@@ -99,6 +104,20 @@ public final class SwitcherKeyboard: SessionInput {
 
     public var isActive: Bool { !triggerKeys.isEmpty }
 
+    /// Uses another shortcut from now on. Returns false, and goes back to the old one, when macOS
+    /// refuses. Should the old one be gone by then too, `isActive` is false.
+    public func setShortcut(_ new: KeyCombo) -> Bool {
+        guard new != shortcut else { return true }
+        let old = shortcut
+        let wasActive = isActive
+        deactivate()
+        shortcut = new
+        guard wasActive, !activate() else { return true }
+        shortcut = old
+        activate()
+        return false
+    }
+
     /// Registers the trigger shortcuts and starts watching the hold modifier.
     /// Returns false when the trigger could not be registered.
     @discardableResult
@@ -106,14 +125,14 @@ public final class SwitcherKeyboard: SessionInput {
         guard !isActive else { return true }
         // Reading the layout is slow the first time only; do it before the first session needs it.
         _ = KeyboardLayout.keyCode(for: "w")
-        let tab = KeyCombo(keyCode: KeyCode.tab, modifiers: hold)
-        let forward = hotkeys.register(tab) { [weak self] time in
+        let shortcut = self.shortcut
+        let forward = hotkeys.register(shortcut) { [weak self] time in
             self?.onTrigger?(.forward, time)
-            self?.repeatWhileHeld(KeyCode.tab) { [weak self] in self?.onMove?(.forward) }
+            self?.repeatWhileHeld(shortcut.keyCode) { [weak self] in self?.onMove?(.forward) }
         }
-        let backward = hotkeys.register(tab.adding(.shift)) { [weak self] time in
+        let backward = hotkeys.register(shortcut.adding(.shift)) { [weak self] time in
             self?.onTrigger?(.backward, time)
-            self?.repeatWhileHeld(KeyCode.tab) { [weak self] in self?.onMove?(.backward) }
+            self?.repeatWhileHeld(shortcut.keyCode) { [weak self] in self?.onMove?(.backward) }
         }
         triggerKeys = [forward, backward].compactMap { $0 }
         guard forward != nil else {
@@ -166,7 +185,7 @@ public final class SwitcherKeyboard: SessionInput {
             let combo = KeyCombo(keyCode: keyCode, modifiers: hold)
             // Shift may still be held from stepping backwards, so capture both variants.
             var variants = [combo, combo.adding(.shift)]
-            if withCommand { variants += variants.map { $0.adding(.command) } }
+            if withCommand, !hold.contains(.command) { variants += variants.map { $0.adding(.command) } }
             for variant in variants {
                 let handler: HotkeyCenter.Handler = { [weak self] _ in
                     // A ⇥ still held down must not move the selection away from what this key did.

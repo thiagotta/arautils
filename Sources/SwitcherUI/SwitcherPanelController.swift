@@ -17,6 +17,9 @@ public final class SwitcherPanelController: SwitcherPresenting {
     private var content: SwitcherContentView
     private let icon: (Int32) -> NSImage?
     private var reduceTransparency: Bool
+    /// The sizes to use from the next time the panel is shown.
+    public var metrics = TileMetrics()
+    private var shownMetrics = TileMetrics()
     private var pointerGate = PointerGate(origin: .zero)
     /// Whether a selection being shown came from the pointer.
     private var isPointerMoving = false
@@ -72,7 +75,7 @@ public final class SwitcherPanelController: SwitcherPresenting {
     // MARK: SwitcherPresenting
 
     public func present(items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]?) {
-        rebuildContentIfAccessibilityChanged()
+        rebuildContentIfNeeded()
         pointerGate = PointerGate(origin: NSEvent.mouseLocation)
         screen = Self.targetScreen()
         content.ignoreClicks(until: 0)
@@ -168,11 +171,12 @@ public final class SwitcherPanelController: SwitcherPresenting {
         NSScreen.main ?? NSScreen.screens.first
     }
 
-    private func rebuildContentIfAccessibilityChanged() {
+    private func rebuildContentIfNeeded() {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        guard reduce != reduceTransparency else { return }
+        guard reduce != reduceTransparency || metrics != shownMetrics else { return }
         reduceTransparency = reduce
-        content = SwitcherContentView(icon: icon)
+        shownMetrics = metrics
+        content = SwitcherContentView(metrics: metrics, icon: icon)
         panel.contentView = content
         connectContent()
     }

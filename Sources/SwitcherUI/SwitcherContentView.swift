@@ -21,7 +21,7 @@ public final class SwitcherContentView: NSView {
     private let background: HUDBackgroundView
     private let scrollView = NSScrollView()
     private let documentView = DocumentView()
-    private let emptyLabel = NSTextField(labelWithString: "No windows open")
+    private let emptyLabel = NSTextField(labelWithString: "No windows to show")
     private var tiles: [TileView] = []
     private var pool: [TileView] = []
     private var items: [WindowSnapshot] = []
@@ -275,7 +275,7 @@ public final class SwitcherContentView: NSView {
 
     /// The spoken description of the current selection, if any.
     public var selectionAnnouncement: String? {
-        guard let selection, items.indices.contains(selection) else { return items.isEmpty ? "No windows open" : nil }
+        guard let selection, items.indices.contains(selection) else { return items.isEmpty ? "No windows to show" : nil }
         return SelectionAnnouncement.text(for: items[selection], position: selection + 1, total: items.count)
     }
 

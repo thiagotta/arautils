@@ -397,6 +397,41 @@ import Testing
         #expect(h.presenter.presentedThumbnails?.keys.map(\.raw) == [3])
     }
 
+    // MARK: Settings
+
+    @Test func leftOutWindowsAreNotOfferedButOnesMinimisedInTheSessionStay() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.catalog.orderedWindows[1].isMinimized = true
+        h.coordinator.configuration.filter.showsMinimized = false
+        h.show()
+        #expect(h.presenter.log.last == "present [1, 3, 4] sel=1")
+        h.coordinator.act(.minimize)
+        h.catalog.orderedWindows[2].isMinimized = true
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.last == "update 1 minimized")
+        h.release()
+        h.show()
+        #expect(h.presenter.log.last == "present [1, 4] sel=1")
+    }
+
+    @Test func everythingLeftOutShowsTheEmptyState() {
+        let h = Harness()
+        for index in 0..<3 { h.catalog.orderedWindows[index].isAppHidden = true }
+        h.coordinator.configuration.filter.showsHiddenApps = false
+        h.show()
+        #expect(h.presenter.log.last == "present [] sel=nil")
+        h.release()
+        #expect(h.focuser.focused.isEmpty)
+    }
+
+    @Test func withoutDelayThePanelAppearsAtOnce() {
+        let h = Harness()
+        h.coordinator.configuration.showDelay = 0
+        h.coordinator.trigger(.forward)
+        h.scheduler.advance(by: 0.001)
+        #expect(h.presenter.log.last == "present [1, 2, 3] sel=1")
+    }
+
     // MARK: Shift alone
 
     @Test func shiftAloneStepsBackAtOnce() {

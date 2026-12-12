@@ -1,7 +1,9 @@
 import AppKit
 import AraDesign
+import AraCore
 import AraPlatform
 import SwiftUI
+import SwitcherCore
 
 /// Explains the permissions AraUtils needs and shows their live status.
 @MainActor
@@ -9,9 +11,14 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let permissions: Permissions
 
-    init(permissions: Permissions, status: SetupStatus, retry: @escaping () -> Void) {
+    init(
+        permissions: Permissions, status: SetupStatus, settings: SettingsStore,
+        retry: @escaping () -> Void, changeShortcut: @escaping () -> Void
+    ) {
         self.permissions = permissions
-        let host = NSHostingController(rootView: OnboardingView(permissions: permissions, status: status, retry: retry))
+        let host = NSHostingController(rootView: OnboardingView(
+            permissions: permissions, status: status, settings: settings, retry: retry, changeShortcut: changeShortcut
+        ))
         host.sizingOptions = [.preferredContentSize]
         window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable]
@@ -39,13 +46,17 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 private struct OnboardingView: View {
     @ObservedObject var permissions: Permissions
     @ObservedObject var status: SetupStatus
+    @ObservedObject var settings: SettingsStore
     let retry: () -> Void
+    let changeShortcut: () -> Void
 
     var body: some View {
         OnboardingContent(
             accessibilityGranted: permissions.accessibilityGranted,
             isSwitcherRunning: status.isSwitcherRunning,
-            otherSwitcher: status.otherSwitcher,
+            shortcut: settings.switcher.shortcut,
+            // It gets in the way only while both use the same shortcut.
+            otherSwitcher: settings.switcher.shortcut == SwitcherSettings.defaultShortcut ? status.otherSwitcher : nil,
             screenRecording: permissions.screenRecording,
             requestAccessibility: permissions.requestAccessibility,
             requestScreenRecording: permissions.requestScreenRecording,
@@ -54,6 +65,7 @@ private struct OnboardingView: View {
                 NSApp.terminate(nil)
             },
             retry: retry,
+            changeShortcut: changeShortcut,
             quitOtherSwitcher: status.quitOtherSwitcher
         )
     }
@@ -63,6 +75,7 @@ private struct OnboardingView: View {
 struct OnboardingContent: View {
     let accessibilityGranted: Bool
     let isSwitcherRunning: Bool
+    let shortcut: KeyCombo
     /// The name of another running switcher that may use the same shortcut.
     let otherSwitcher: String?
     let screenRecording: Permissions.ScreenRecording
@@ -70,15 +83,16 @@ struct OnboardingContent: View {
     let requestScreenRecording: () -> Void
     let restart: () -> Void
     let retry: () -> Void
+    let changeShortcut: () -> Void
     let quitOtherSwitcher: () -> Void
 
     private var explanation: String {
         if !accessibilityGranted {
             "AraUtils needs your permission to see and switch between windows. It turns on as soon as you allow Accessibility."
         } else if !isSwitcherRunning {
-            "macOS did not give AraUtils the shortcut ⌥⇥. Another app may be using it: quit that app, then try again."
+            "macOS did not give AraUtils the shortcut \(shortcut.display). Another app may be using it: quit that app and try again, or choose another shortcut."
         } else {
-            "Hold ⌥ and press ⇥ to switch windows. While the switcher is open, W closes a window, M minimizes it, F makes it full screen, H hides its app and Q quits it."
+            "Hold \(shortcut.modifiers.symbols) and press \(KeyNames.symbol(shortcut.keyCode)) to switch windows. While the switcher is open, W closes a window, M minimizes it, F makes it full screen, H hides its app and Q quits it."
         }
     }
 
@@ -103,9 +117,11 @@ struct OnboardingContent: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if accessibilityGranted && !isSwitcherRunning {
-                        Button("Try Again", action: retry)
-                            .buttonStyle(.borderedProminent)
-                            .padding(.top, Tokens.Space.xs)
+                        HStack(spacing: Tokens.Space.sm) {
+                            Button("Try Again", action: retry).buttonStyle(.borderedProminent)
+                            Button("Change Shortcut…", action: changeShortcut).buttonStyle(.bordered)
+                        }
+                        .padding(.top, Tokens.Space.xs)
                     }
                 }
             }

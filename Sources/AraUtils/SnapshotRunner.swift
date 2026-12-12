@@ -1,4 +1,5 @@
 import AppKit
+import AraCore
 import AraPlatform
 import SwitcherCore
 import SwitcherPlatform
@@ -33,6 +34,7 @@ enum SnapshotRunner {
             ("spaces-five", 5, 1, true), ("spaces-fourteen", 14, 9, true), ("spaces-forty", 40, 22, true),
             ("spaces-icons", 14, 1, false),
             ("controls-five", 5, 1, true), ("controls-spaces-five", 5, 2, true), ("acted-five", 5, 1, true),
+            ("small-five", 5, 1, true), ("large-five", 5, 1, true), ("large-fourteen", 14, 9, true),
         ]
         // Icon Services loads artwork lazily; draw every fixture icon once so no snapshot catches
         // a placeholder.
@@ -51,7 +53,8 @@ enum SnapshotRunner {
                 if render(
                     count: item.count, selection: item.selection, thumbnails: item.thumbnails,
                     severalDesktops: item.name.contains("spaces"),
-                    showsControls: item.name.hasPrefix("controls"), isArmed: !item.name.hasPrefix("acted"), appearance: appearance, to: url) {
+                    showsControls: item.name.hasPrefix("controls"), isArmed: !item.name.hasPrefix("acted"),
+                    size: item.name.hasPrefix("small") ? .small : item.name.hasPrefix("large") ? .large : .medium, appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
@@ -83,7 +86,96 @@ enum SnapshotRunner {
                 written += 1
             }
         }
-        return written == cases.count * 2 + 14 ? 0 : 1
+        for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { continue }
+            written += renderSettingsWindow(appearance: appearance, suffix: suffix, in: directory)
+            for (name, view) in settingsStates() {
+                let url = directory.appendingPathComponent("settings-\(name)-\(suffix).png")
+                if renderHosted(view, appearance: appearance, to: url) {
+                    print(url.path)
+                    written += 1
+                }
+            }
+        }
+        return written == cases.count * 2 + 14 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
+    }
+
+    private static func settingsStates() -> [(String, AnyView)] {
+        func general(_ login: LoginItem = LoginItem(), icon: Bool = true) -> AnyView {
+            let store = SettingsStore(defaults: nil)
+            store.showsMenuBarIcon = icon
+            return AnyView(GeneralSettingsView(store: store, login: login, showPermissions: {}, quit: {}))
+        }
+        func switcher(
+            _ recorder: ShortcutRecorder = ShortcutRecorder(), maximumHeight: CGFloat = 900,
+            _ change: (inout SwitcherSettings) -> Void = { _ in }
+        ) -> AnyView {
+            let store = SettingsStore(defaults: nil)
+            change(&store.switcher)
+            return AnyView(SwitcherSettingsView(store: store, recorder: recorder, maximumHeight: maximumHeight))
+        }
+        let controlTab = KeyCombo(keyCode: KeyCode.tab, modifiers: .control)
+        func recorder(withSystemShortcut keyCode: UInt32) -> ShortcutRecorder {
+            var system = ShortcutRecorder.System()
+            system.shortcuts = { [KeyCombo(keyCode: keyCode, modifiers: .control)] }
+            return ShortcutRecorder(system: system)
+        }
+        return [
+            ("general", general()),
+            ("general-changed", general(LoginItem(state: .on), icon: false)),
+            ("general-approval", general(LoginItem(state: .needsApproval))),
+            ("switcher", switcher()),
+            ("switcher-changed", switcher {
+                $0.shortcut = KeyCombo(keyCode: KeyCode.tab, modifiers: [.control, .option])
+                $0.size = .large
+                $0.showDelay = 0
+                $0.filter.showsMinimized = false
+            }),
+            ("switcher-recording", switcher(ShortcutRecorder(isRecording: true))),
+            ("switcher-recording-held", switcher(ShortcutRecorder(isRecording: true, held: [.control, .option]))),
+            ("switcher-refused", switcher(ShortcutRecorder(
+                isRecording: true, refusal: "Include ⌘, ⌥ or ⌃. The switcher stays open while you hold it."
+            ))),
+            ("switcher-conflict", switcher(recorder(withSystemShortcut: KeyCode.tab)) { $0.shortcut = controlTab }),
+            ("switcher-contested", switcher(recorder(withSystemShortcut: KeyCode.leftArrow)) { $0.shortcut = controlTab }),
+            ("switcher-small-display", switcher(maximumHeight: 420)),
+        ]
+    }
+
+    /// The whole window with its tabs, at each category.
+    private static func renderSettingsWindow(appearance: NSAppearance, suffix: String, in directory: URL) -> Int {
+        let controller = SettingsWindowController(
+            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), showPermissions: {}
+        )
+        controller.window.appearance = appearance
+        var written = 0
+        for category in SettingsCategory.allCases {
+            controller.select(category)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            guard let frame = controller.window.contentView?.superview,
+                  let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
+            let url = directory.appendingPathComponent("window-settings-\(category)-\(suffix).png")
+            guard let png = bitmap.representation(using: .png, properties: [:]), (try? png.write(to: url)) != nil else { continue }
+            print(url.path)
+            written += 1
+        }
+        return written
+    }
+
+    private static func renderHosted(_ view: some View, appearance: NSAppearance, to url: URL) -> Bool {
+        let hosted = NSHostingView(rootView: view)
+        let frame = NSRect(origin: .zero, size: hosted.fittingSize)
+        let host = WindowBackgroundView(frame: frame)
+        hosted.frame = frame
+        host.addSubview(hosted)
+        // Views that measure themselves settle on their size only after a first layout.
+        hosted.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let settled = NSRect(origin: .zero, size: hosted.fittingSize)
+        host.frame = settled
+        hosted.frame = settled
+        return write(host, appearance: appearance, to: url)
     }
 
     /// The off icon, then the on icon, at menu bar size.
@@ -112,9 +204,10 @@ enum SnapshotRunner {
 
     private static func renderOnboarding(accessibility: Bool, running: Bool, otherSwitcher: String?, recording: Permissions.ScreenRecording, appearance: NSAppearance, to url: URL) -> Bool {
         let hosted = NSHostingView(rootView: OnboardingContent(
-            accessibilityGranted: accessibility, isSwitcherRunning: running, otherSwitcher: otherSwitcher,
+            accessibilityGranted: accessibility, isSwitcherRunning: running,
+            shortcut: SwitcherSettings.defaultShortcut, otherSwitcher: otherSwitcher,
             screenRecording: recording,
-            requestAccessibility: {}, requestScreenRecording: {}, restart: {}, retry: {}, quitOtherSwitcher: {}
+            requestAccessibility: {}, requestScreenRecording: {}, restart: {}, retry: {}, changeShortcut: {}, quitOtherSwitcher: {}
         ))
         let frame = NSRect(origin: .zero, size: hosted.fittingSize)
         let host = WindowBackgroundView(frame: frame)
@@ -132,8 +225,8 @@ enum SnapshotRunner {
     }
 
     private static func render(count: Int, selection: Int?, thumbnails: Bool, severalDesktops: Bool = false,
-        showsControls: Bool = false, isArmed: Bool = true, appearance: NSAppearance, to url: URL) -> Bool {
-        let content = SwitcherContentView(backgroundStyle: .opaque, icon: SwitcherFixtures.icon)
+        showsControls: Bool = false, isArmed: Bool = true, size tileSize: SwitcherSettings.Size = .medium, appearance: NSAppearance, to url: URL) -> Bool {
+        let content = SwitcherContentView(backgroundStyle: .opaque, metrics: TileMetrics(size: tileSize), icon: SwitcherFixtures.icon)
         let windows = severalDesktops ? SwitcherFixtures.windowsOnSeveralDesktops(count) : SwitcherFixtures.windows(count)
         let size = content.show(
             items: windows, selection: selection,

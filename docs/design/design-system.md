@@ -54,7 +54,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 
 | Token | Value | Use |
 |---|---|---|
-| `motion.showDelay` | 100 ms | delay before the switcher appears, measured from key press |
+| `motion.showDelay` | 100 ms | default delay before the switcher appears, measured from key press; the user can choose 0, 200 or 300 ms |
 | `motion.hotPath` | none | summon, selection, dismiss |
 | `motion.standard` | 200 ms ease-out | non-hot-path transitions |
 
@@ -69,13 +69,15 @@ Borderless non-activating panel above all windows, centred on the screen with ke
 ```
 ┌──────────────────────────┐  tile: radius.tile, padding space.sm
 │ ┌──────────────────────┐ │
-│ │                      │ │  slot: height by size class (112 / 88 / 72),
+│ │                      │ │  slot: height by size class (112 / 88 / 72; see below),
 │ │   thumbnail or icon  │ │        width = aspect × height, clamped 1.0–2.2 × height,
 │ │                      │ │        radius.thumb; placeholder = app icon at 56% of slot height
 │ └──────────────────────┘ │
 │ ◉ Window title…          │  label row: 20 pt, app icon 16 + space.xs·1.5 + type.tileTitle,
 └──────────────────────────┘             truncating tail
 ```
+
+The slot heights are tried from the largest down until everything fits. The user chooses where to start: Small 88, Medium 112 (default), Large 160 (then 136).
 
 State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule in the badge fill. The fill does not follow the system appearance, because the thumbnail beneath it doesn't either.
 
@@ -89,6 +91,12 @@ The selection ring says what releasing the hold modifier does: accent colour whe
 
 Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` heading, one row per permission: status symbol (green `checkmark.circle.fill` or secondary `circle`), `type.headline` name, `type.body` reason in secondary colour, one trailing button. Every button that is still to be used is prominent; a finished row has a check mark and "Allowed" instead. Rows update live when a grant is detected. Advice that is not a missing step uses the same row with an orange `exclamationmark.triangle.fill` and a plain button.
 
+### Settings window
+
+Titled window, 480 pt wide, with toolbar tabs: General for the app, then one per utility. Each page is a grouped `Form`, and the window takes its height; only if the display is too low does the form scroll, never the footer. Changes apply at once. Labels name what is shown or what happens; a second line explains only what the label cannot. Problems replace that line in red, next to the control they are about. Choices with three or four sensible values are segmented or a menu, never a slider.
+
+Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. While recording it has an accent ring and shows the modifiers as they go down.
+
 ### Menu bar item
 
-Template SF Symbol: `rectangle.on.rectangle`, or `rectangle.on.rectangle.slash` while the switcher is off. Plain `NSMenu`: status lines when something needs attention, Permissions…, About AraUtils, Quit AraUtils (⌘Q).
+Template SF Symbol: `rectangle.on.rectangle`, or `rectangle.on.rectangle.slash` while the switcher is off. Plain `NSMenu`: status lines when something needs attention, Settings… (⌘,), Permissions…, About AraUtils, Quit AraUtils (⌘Q).

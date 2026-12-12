@@ -17,6 +17,7 @@ final class SwitcherFeature {
     private var coordinator: SwitcherCoordinator?
 
     private(set) var isRunning = false
+    private(set) var settings = SwitcherSettings()
 
     /// Starts tracking windows and registers the shortcut. Requires Accessibility.
     @discardableResult
@@ -29,13 +30,12 @@ final class SwitcherFeature {
         let actor = WindowOperator(
             element: { [source] id in source.element(for: id) }, rescan: { [source] pid in source.rescan(pid) }
         )
-        var configuration = SwitcherCoordinator.Configuration()
-        configuration.showDelay = Tokens.Motion.showDelay
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actor, configuration: configuration
+            thumbnails: thumbnails, actions: actor
         )
         self.coordinator = coordinator
+        applySettings()
 
         source.onAppTracked = { [icons] application in icons.warm(application) }
         source.onChange = { [weak coordinator] in coordinator?.catalogDidChange() }
@@ -59,6 +59,42 @@ final class SwitcherFeature {
         isRunning = true
         Log.switcher.info("Switcher started")
         return true
+    }
+
+    /// Uses these settings from the next time the switcher opens. The shortcut is set separately,
+    /// because macOS can refuse it.
+    func apply(_ settings: SwitcherSettings) {
+        self.settings = settings
+        applySettings()
+    }
+
+    private func applySettings() {
+        let metrics = TileMetrics(size: settings.size)
+        panel?.metrics = metrics
+        var configuration = SwitcherCoordinator.Configuration()
+        configuration.filter = settings.filter
+        configuration.showDelay = settings.showDelay
+        configuration.thumbnailPixelHeight = Int(metrics.slotHeights.max() ?? 112) * 2
+        coordinator?.configuration = configuration
+    }
+
+    /// Returns false, and keeps the old shortcut, when macOS refuses the new one.
+    func setShortcut(_ shortcut: KeyCombo) -> Bool {
+        coordinator?.abort()
+        if keyboard.setShortcut(shortcut) { return true }
+        if isRunning, !keyboard.isActive { stop() }
+        return false
+    }
+
+    /// Lets go of the shortcut while a new one is being recorded, so that it can be pressed.
+    func setShortcutPaused(_ paused: Bool) -> Bool {
+        guard isRunning else { return true }
+        coordinator?.abort()
+        if paused {
+            keyboard.deactivate()
+            return true
+        }
+        return keyboard.activate()
     }
 
     func stop() {

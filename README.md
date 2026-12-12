@@ -23,6 +23,8 @@ Requirements: macOS 26 on Apple Silicon. Built with Swift 6 and Swift Package Ma
 
 With the pointer: click a window to switch to it, use the buttons on its tile, or middle-click to close it. After an action the ring is grey, and releasing ⌥ leaves you where you were.
 
+Settings (menu bar icon, or open AraUtils again) has the shortcut, which windows are listed, their size and delay, and starting at login.
+
 AraUtils needs the **Accessibility** permission to see and focus windows. It asks on first launch and starts working as soon as you allow it.
 
 ## Build and run

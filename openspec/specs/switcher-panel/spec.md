@@ -73,11 +73,15 @@ The panel SHALL size itself to its tiles, arranged in centred rows, up to 90% of
 - **THEN** the panel stays within its maximum size and scrolls vertically
 
 ### Requirement: Empty state
-When there are no windows to list, the panel SHALL show the single line "No windows open" instead of tiles.
+When there are no windows to list, the panel SHALL show the single line "No windows to show" instead of tiles.
 
 #### Scenario: Nothing open
 - **WHEN** the switcher is summoned with an empty catalog
-- **THEN** the panel shows "No windows open"
+- **THEN** the panel shows "No windows to show"
+
+#### Scenario: Everything left out
+- **WHEN** windows are open but the settings leave all of them out
+- **THEN** the panel shows "No windows to show"
 
 ### Requirement: Respects accessibility display settings
 The panel SHALL use an opaque background when Reduce Transparency is on and a thicker selection ring when Increase Contrast is on, and SHALL follow the light or dark appearance.

@@ -36,6 +36,15 @@ Walk these as a user. *Caught* notes record real failures; keep them, they are w
 0. `scripts/run.sh` while an older copy runs. → The old one is gone and the script names this build. *Caught: it said "AraUtils is running" while the old copy stayed, so the user judged old code.*
 1. Rebuild (debug, then release). → No new permission prompts and no keychain dialog. *Caught: both happened.*
 2. Sleep and wake, unlock. → Works on the first try.
-3. Open AraUtils again while it runs. → The setup window answers. *Caught: nothing happened.*
+3. Open AraUtils again while it runs. → The settings window answers; the setup window if switching is off. *Caught: nothing happened.*
 4. Revoke Accessibility while running. → The icon is crossed out and ⌥⇥ goes back to other apps.
 5. Quit. → No process or shortcut left behind.
+
+## Settings
+
+1. Click the shortcut field, press ⌃⇥, let go. → ⌃⇥ opens the switcher, releasing ⌃ switches, ⌥⇥ reaches the app in front. The arrow button brings ⌥⇥ back.
+2. Record ⌘⇥, ⌘Space, ⌘C, ⌥W, plain F5, ⌥⇧⇥. → Each is refused with its own reason, and macOS does nothing meanwhile.
+3. Start recording, then leave in each way: Escape, a click, another app, ⌘W. → The old shortcut works again, and so do ⌘⇥ and ⌘Space.
+4. Switch each "Windows to Show" off and open the switcher. → Those windows are gone, the rest keep their order.
+5. Hide the icon, quit, open AraUtils. → The settings window appears.
+6. Start at login on, log out and in. → AraUtils runs and shows no window.

@@ -9,10 +9,10 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates an
 | 1 | `switcher-foundation` | App shell, Accessibility onboarding, live window catalog (current Space, minimised, hidden), MRU order, ⌥⇥ hold-and-release session, glass panel with icon tiles and state badges, focus sequence, snapshot gallery | Done; switching confirmed in use |
 | 2 | `switcher-thumbnails` | Window thumbnails (ScreenCaptureKit, cached, filled in after the panel shows), optional Screen Recording permission, real aspect ratios, pointer hover and click, click-outside to dismiss, key repeat, ↑ ↓ between rows | Done (**MVP**) |
 | 3 | `switcher-spaces` | Windows on other Spaces and in full screen (WindowServer census), desktop label, cross-Space focus repair, resync on Space change, wake and unlock | Done; switching to another Space seen live, wake and several displays not yet |
-| 4 | `switcher-actions` | Close, minimise, full screen, quit and hide from the switcher (W / M / F / Q / H), hover controls, middle-click close | Built; live checks pending |
-| 4a | `switcher-shift-back` | ⇧ steps back on its own while the windows are showing | Built; live checks pending |
-| 5 | `settings` | Settings window: shortcut recorder, show delay, which windows to list (minimised, hidden, current Space, current screen, active app only), tile size, start at login, hide menu bar icon | Planned |
-| 6 | `switcher-shortcuts` | Multiple shortcuts with their own filters (for example ⌥` for the current app's windows), per-app exceptions, optional ⌘⇥ takeover with safe restore | Planned |
+| 4 | `switcher-actions` | Close, minimise, full screen, quit and hide from the switcher (W / M / F / Q / H), hover controls, middle-click close | Done; confirmed in use |
+| 4a | `switcher-shift-back` | ⇧ steps back on its own while the windows are showing | Done; confirmed in use |
+| 5 | `settings` | Settings window with a tab per utility: shortcut recorder, show delay, which windows to list (minimised, hidden apps, other desktops), size, start at login, hide menu bar icon | Built; live checks pending |
+| 6 | `switcher-shortcuts` | Multiple shortcuts with their own filters (only the current screen, only the active app; for example ⌥` for the current app's windows), per-app exceptions, optional ⌘⇥ takeover with safe restore | Planned |
 | 7 | `switcher-search` | Type to filter with ranked matches and highlighting | Planned |
 | 8 | `switcher-polish` | Windowless apps, tab groups, Dock badges, drag a file onto a tile, selected-window preview, trackpad gesture trigger | Planned |
 
@@ -22,7 +22,7 @@ Modelled on what makes Shottr pleasant: instant capture, precise selection, quic
 
 | # | Change | Scope |
 |---|---|---|
-| 9 | `capture-area` | Global shortcut, crosshair area selection with magnifier and pixel dimensions, window and full-screen capture, copy to clipboard and save |
+| 9 | `capture-area` | Global shortcut, crosshair area selection with magnifier and pixel dimensions, window and full-screen capture, copy to clipboard and save; its own Screenshots tab in settings |
 | 10 | `capture-editor` | Lightweight editor: arrows, boxes, text, blur/pixelate, crop, colour picker |
 | 11 | `capture-extras` | Scrolling capture, pin a capture on screen, text recognition, measure distances, history |
 
