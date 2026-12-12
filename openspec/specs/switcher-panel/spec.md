@@ -1,0 +1,101 @@
+# switcher-panel Specification
+
+## Purpose
+
+Defines what the window switcher shows on screen: where the panel appears, what each tile contains, how selection and window state are displayed, and how the panel coexists with the app the user is working in.
+
+## Requirements
+
+### Requirement: Appears centred on the active screen above everything
+The panel SHALL appear centred in the visible area of the screen that has keyboard focus, above all other windows including full-screen apps.
+
+#### Scenario: Two displays
+- **WHEN** the focused window is on the secondary display and the user summons the switcher
+- **THEN** the panel appears centred on the secondary display
+
+#### Scenario: Full-screen app
+- **WHEN** the frontmost app is in full screen and the user summons the switcher
+- **THEN** the panel appears over the full-screen app
+
+### Requirement: Does not take focus
+Showing or hiding the panel SHALL NOT change the frontmost app, the key window, or the menu bar.
+
+#### Scenario: Summon and cancel while typing
+- **WHEN** the user summons the switcher from a text editor and cancels
+- **THEN** the text editor is still frontmost with its insertion point where it was
+
+### Requirement: One tile per window
+The panel SHALL show one tile per window in session order, each with the app's icon and a label. The label SHALL be the window title, or the app name when the title is empty, on a single line truncated with an ellipsis.
+
+#### Scenario: Titled window
+- **WHEN** a window titled "Quarterly report" of Pages is listed
+- **THEN** its tile shows the Pages icon and "Quarterly report"
+
+#### Scenario: Untitled window
+- **WHEN** a listed window has an empty title
+- **THEN** its tile label is the app name
+
+#### Scenario: Long title
+- **WHEN** a title is wider than its tile
+- **THEN** it is shown on one line ending in an ellipsis and the tile keeps its size
+
+### Requirement: Selection is unmistakable
+Exactly one tile SHALL be shown as selected, using the user's accent colour as both a fill and a ring, and the selected tile SHALL be fully visible at all times.
+
+#### Scenario: Selection moves
+- **WHEN** the selection changes
+- **THEN** the previous tile loses the selected treatment and the new tile gains it in the same frame
+
+#### Scenario: Selection off-view
+- **WHEN** the selection moves to a tile outside the visible part of a scrolling panel
+- **THEN** the panel scrolls so that tile is fully visible
+
+### Requirement: Window state is visible
+A tile SHALL show a badge when its window is minimised, when its app is hidden, or when it is full screen.
+
+#### Scenario: Minimised window
+- **WHEN** a minimised window is listed
+- **THEN** its tile shows the minimised badge
+
+### Requirement: Sizes to content within the screen
+The panel SHALL size itself to its tiles, arranged in centred rows, up to 90% of the visible screen width and 80% of its height. When tiles do not fit at the largest tile size, the panel SHALL use the largest of its smaller tile sizes that fits, and SHALL scroll vertically only when the smallest does not fit.
+
+#### Scenario: Few windows
+- **WHEN** three windows are listed
+- **THEN** the panel is a single row just wide enough for three tiles
+
+#### Scenario: Many windows
+- **WHEN** more windows are listed than fit in one row
+- **THEN** tiles wrap into additional centred rows
+
+#### Scenario: Overflow
+- **WHEN** the tiles do not fit at any tile size
+- **THEN** the panel stays within its maximum size and scrolls vertically
+
+### Requirement: Empty state
+When there are no windows to list, the panel SHALL show the single line "No windows open" instead of tiles.
+
+#### Scenario: Nothing open
+- **WHEN** the switcher is summoned with an empty catalog
+- **THEN** the panel shows "No windows open"
+
+### Requirement: Respects accessibility display settings
+The panel SHALL use an opaque background when Reduce Transparency is on and a thicker selection ring when Increase Contrast is on, and SHALL follow the light or dark appearance.
+
+#### Scenario: Reduce Transparency
+- **WHEN** Reduce Transparency is enabled and the switcher is summoned
+- **THEN** the panel background is opaque
+
+### Requirement: Selection is announced to assistive technology
+Because the panel never takes keyboard focus, arautils SHALL announce the selected window (app name, title, state, and position in the list) to assistive technology when the panel appears and whenever the selection changes.
+
+#### Scenario: VoiceOver running
+- **WHEN** VoiceOver is on and the selection moves to the Notes window "Shopping" at position 2 of 5
+- **THEN** VoiceOver speaks the app name, the title and "2 of 5"
+
+### Requirement: No animation on the hot path
+The panel SHALL appear, change selection and disappear without animation.
+
+#### Scenario: Summon
+- **WHEN** the show delay elapses
+- **THEN** the panel is fully visible in a single frame
