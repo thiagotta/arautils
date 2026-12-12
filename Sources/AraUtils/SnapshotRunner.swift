@@ -1,6 +1,7 @@
 import AppKit
 import AraPlatform
 import SwitcherCore
+import SwitcherPlatform
 import SwiftUI
 import SwitcherUI
 
@@ -29,6 +30,8 @@ enum SnapshotRunner {
             ("forty", 40, 22, false), ("overflow", 160, 150, false),
             ("thumbs-one", 1, 0, true), ("thumbs-five", 5, 1, true), ("thumbs-fourteen", 14, 9, true),
             ("thumbs-forty", 40, 22, true),
+            ("spaces-five", 5, 1, true), ("spaces-fourteen", 14, 9, true), ("spaces-forty", 40, 22, true),
+            ("spaces-icons", 14, 1, false),
         ]
         // Icon Services loads artwork lazily; draw every fixture icon once so no snapshot catches
         // a placeholder.
@@ -44,7 +47,9 @@ enum SnapshotRunner {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
             for item in cases {
                 let url = directory.appendingPathComponent("switcher-\(item.name)-\(suffix).png")
-                if render(count: item.count, selection: item.selection, thumbnails: item.thumbnails, appearance: appearance, to: url) {
+                if render(
+                    count: item.count, selection: item.selection, thumbnails: item.thumbnails,
+                    severalDesktops: item.name.hasPrefix("spaces"), appearance: appearance, to: url) {
                     print(url.path)
                     written += 1
                 }
@@ -119,9 +124,9 @@ enum SnapshotRunner {
         return (try? png.write(to: url)) != nil
     }
 
-    private static func render(count: Int, selection: Int?, thumbnails: Bool, appearance: NSAppearance, to url: URL) -> Bool {
+    private static func render(count: Int, selection: Int?, thumbnails: Bool, severalDesktops: Bool = false, appearance: NSAppearance, to url: URL) -> Bool {
         let content = SwitcherContentView(backgroundStyle: .opaque, icon: SwitcherFixtures.icon)
-        let windows = SwitcherFixtures.windows(count)
+        let windows = severalDesktops ? SwitcherFixtures.windowsOnSeveralDesktops(count) : SwitcherFixtures.windows(count)
         let size = content.show(
             items: windows, selection: selection,
             thumbnails: thumbnails ? SwitcherFixtures.thumbnails(for: windows) : nil, visibleSize: screen
@@ -180,6 +185,25 @@ enum Diagnostics {
         for symbol in PrivateSymbols.report {
             print("  \(symbol.available ? "✓" : "✗") \(symbol.name)")
             allAvailable = allAvailable && symbol.available
+        }
+        // The first census includes connecting to the WindowServer, which the app does only once.
+        var times: [TimeInterval] = []
+        var census: WindowCensus?
+        for _ in 0..<6 {
+            let start = ProcessInfo.processInfo.systemUptime
+            census = SpaceService.census(notBefore: start)?.census
+            times.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }
+        if let census {
+            let visible = census.windows.values.filter(\.isVisible)
+            let elsewhere = visible.filter { census.layout.otherSpace(for: $0.spaces) != nil }
+            let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
+            print("  Spaces: \(census.layout.all.count), showing \(census.layout.showing.count)")
+            print("  Visible windows: \(visible.count), on other Spaces \(elsewhere.count); kept but not visible \(census.windows.count - visible.count)")
+            print("  Window census: first \(times[0].formatted(format)) ms, then at most \((times.dropFirst().max() ?? 0).formatted(format)) ms")
+        } else {
+            print("  ✗ Spaces: no answer, so only the current Space is listed")
+            allAvailable = false
         }
         return allAvailable ? 0 : 1
     }

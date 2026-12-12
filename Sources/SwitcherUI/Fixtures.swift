@@ -68,6 +68,21 @@ public enum SwitcherFixtures {
         return context.makeImage()
     }
 
+    /// The same windows spread over several desktops; full-screen ones are on their own Space.
+    public static func windowsOnSeveralDesktops(_ count: Int) -> [WindowSnapshot] {
+        windows(count).enumerated().map { index, window in
+            var window = window
+            if window.isFullscreen {
+                window.otherSpace = .fullscreen
+            } else if index % 3 != 0 {
+                window.otherSpace = .desktop(index % 4 == 2 ? 12 : 2)
+            }
+            // A narrow tile with a state badge as well, which leaves room for the number only.
+            if index == 2 { window.isAppHidden = true }
+            return window
+        }
+    }
+
     public static func windows(_ count: Int) -> [WindowSnapshot] {
         (0..<count).map { index in
             let app = apps[index % apps.count]

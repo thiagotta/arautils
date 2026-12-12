@@ -9,6 +9,9 @@ import SwitcherCore
 /// Per regular app there is one accessibility observer. Structural notifications trigger a
 /// debounced re-scan of that app off the main thread; the result replaces the app's entries.
 /// A scan that gets no answer changes nothing and is retried.
+///
+/// Apps only list their windows on the Spaces that are showing. Each scan fills in the rest from
+/// the WindowServer (see `AXScanner`), and everything is re-scanned when the Space changes.
 @MainActor
 public final class AXWindowSource: CatalogProviding {
     public private(set) var catalog = WindowCatalog()
@@ -17,24 +20,31 @@ public final class AXWindowSource: CatalogProviding {
     /// Called when an app starts being tracked, for example to warm its icon.
     public var onAppTracked: (@MainActor (NSRunningApplication) -> Void)?
 
-    private final class TrackedApp {
+    @MainActor private final class TrackedApp {
         let application: NSRunningApplication
         var observer: AXObserver?
-        var pendingScan: Task<Void, Never>?
+        let scanTimer = EarliestTimer(scheduler: MainScheduler())
         var scanInFlight = false
         var rescanWanted = false
         var retryIndex = 0
+        /// Attempts to find the elements of windows on other Spaces, and where to resume.
+        var searches: [WindowID: Int] = [:]
+        var nextElementID: UInt64 = 0
         init(_ application: NSRunningApplication) { self.application = application }
     }
 
     private static weak var current: AXWindowSource?
-    private static let retryDelays: [Duration] = [.milliseconds(200), .seconds(1), .seconds(2), .seconds(5)]
+    private static let maximumSearches = 3
+    private static let retryDelays: [TimeInterval] = [0.2, 1, 2, 5]
 
     private var apps: [pid_t: TrackedApp] = [:]
     private var elements: [WindowID: AXElement] = [:]
     private var elementOwner: [WindowID: pid_t] = [:]
     private var frontmostPID: pid_t?
     private var tokens: [NSObjectProtocol] = []
+    private var systemTokens: [(NotificationCenter, NSObjectProtocol)] = []
+    /// When the Space layout now in the catalog was read.
+    private var layoutTime: TimeInterval = 0
     private var runningAppsObservation: NSKeyValueObservation?
     private var lastRefresh: TimeInterval = 0
     private var started = false
@@ -59,7 +69,38 @@ public final class AXWindowSource: CatalogProviding {
         guard now - lastRefresh > 1 else { return }
         lastRefresh = now
         syncApps()
-        for pid in apps.keys { scheduleScan(pid, after: .zero) }
+        for pid in apps.keys { scheduleScan(pid, after: 0) }
+    }
+
+    /// Re-verifies everything now, whatever was tried before.
+    private func resync(_ reason: String, startOver: Bool) {
+        guard started else { return }
+        Log.windows.info("Re-verifying all windows: \(reason, privacy: .public)")
+        for tracked in apps.values {
+            tracked.retryIndex = 0
+            if startOver { tracked.searches.removeAll() }
+        }
+        lastRefresh = 0
+        requestRefresh()
+    }
+
+    private func observeSystem() {
+        func observe(_ center: NotificationCenter, _ name: Notification.Name, _ reason: String, startOver: Bool = false) {
+            systemTokens.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.resync(reason, startOver: startOver)
+                    // After waking, apps can take a while before they answer properly.
+                    guard startOver else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.resync(reason, startOver: false) }
+                }
+            }))
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification, "Space changed")
+        observe(workspace, NSWorkspace.didWakeNotification, "woke up", startOver: true)
+        observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification, "session active", startOver: true)
+        observe(.default, NSApplication.didChangeScreenParametersNotification, "displays changed")
+        observe(DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked"), "unlocked", startOver: true)
     }
 
     // MARK: Lifecycle
@@ -94,6 +135,7 @@ public final class AXWindowSource: CatalogProviding {
         runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             DispatchQueue.main.async { self?.syncApps() }
         }
+        observeSystem()
         syncApps()
     }
 
@@ -102,6 +144,9 @@ public final class AXWindowSource: CatalogProviding {
         started = false
         for token in tokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
         tokens.removeAll()
+        for (center, token) in systemTokens { center.removeObserver(token) }
+        systemTokens.removeAll()
+        layoutTime = 0
         runningAppsObservation = nil
         for pid in Array(apps.keys) { untrack(pid) }
         catalog = WindowCatalog()
@@ -133,12 +178,12 @@ public final class AXWindowSource: CatalogProviding {
         apps[pid] = TrackedApp(application)
         catalog.apply(.appUpdated(Self.facts(for: application)))
         onAppTracked?(application)
-        scheduleScan(pid, after: .zero)
+        scheduleScan(pid, after: 0)
     }
 
     private func untrack(_ pid: pid_t) {
         guard let tracked = apps.removeValue(forKey: pid) else { return }
-        tracked.pendingScan?.cancel()
+        tracked.scanTimer.cancel()
         if let observer = tracked.observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
@@ -155,13 +200,15 @@ public final class AXWindowSource: CatalogProviding {
         // Until the newly active app names its focused window, no listed window has focus.
         let changed = catalog.apply(.focusLeftCatalog)
         syncApps()
-        scheduleScan(pid, after: .zero)
+        scheduleScan(pid, after: 0)
         if changed { onChange?() }
     }
 
     private func appVisibilityChanged(_ application: NSRunningApplication) {
         guard apps[application.processIdentifier] != nil else { return }
         if catalog.apply(.appUpdated(Self.facts(for: application))) { onChange?() }
+        // Windows that were never seen before can only be told from closed ones once visible.
+        scheduleScan(application.processIdentifier, after: 0.05)
     }
 
     private static func facts(for application: NSRunningApplication) -> AppFacts {
@@ -173,27 +220,26 @@ public final class AXWindowSource: CatalogProviding {
 
     // MARK: Scanning
 
-    private func scheduleScan(_ pid: pid_t, after delay: Duration) {
+    private func scheduleScan(_ pid: pid_t, after delay: TimeInterval) {
         guard let tracked = apps[pid] else { return }
         if tracked.scanInFlight {
             tracked.rescanWanted = true
             return
         }
-        guard tracked.pendingScan == nil else { return } // an earlier request is already waiting
-        tracked.pendingScan = Task { [weak self] in
-            if delay > .zero { try? await Task.sleep(for: delay) }
-            guard !Task.isCancelled else { return }
-            self?.startScan(pid)
-        }
+        tracked.scanTimer.schedule(after: delay) { [weak self] in self?.startScan(pid) }
     }
 
     private func startScan(_ pid: pid_t) {
         guard let tracked = apps[pid] else { return }
-        tracked.pendingScan = nil
         tracked.scanInFlight = true
-        let needsObserver = tracked.observer == nil
+        let request = ScanRequest(
+            pid: pid, isHidden: tracked.application.isHidden, installObserver: tracked.observer == nil,
+            time: ProcessInfo.processInfo.systemUptime, known: elements.filter { elementOwner[$0.key] == pid },
+            givenUp: Set(tracked.searches.filter { $0.value >= Self.maximumSearches }.keys),
+            firstElementID: tracked.nextElementID
+        )
         scanQueue.addOperation {
-            let output = AXScanner.scan(pid: pid, installObserver: needsObserver, callback: accessibilityCallback)
+            let output = AXScanner.scan(request, callback: accessibilityCallback)
             DispatchQueue.main.async {
                 AXWindowSource.current?.finishScan(pid, output)
             }
@@ -213,8 +259,7 @@ public final class AXWindowSource: CatalogProviding {
 
         var changed = false
         if let windows = output.windows {
-            tracked.retryIndex = 0
-            for (id, owner) in elementOwner where owner == pid {
+            for (id, owner) in elementOwner where owner == pid && output.undescribed[id] == nil {
                 elements.removeValue(forKey: id)
                 elementOwner.removeValue(forKey: id)
             }
@@ -222,20 +267,46 @@ public final class AXWindowSource: CatalogProviding {
                 elements[id] = element
                 elementOwner[id] = pid
             }
-            changed = catalog.apply(.appScanned(pid: pid, .answered(windows)))
+            // Scans finish out of order; never go back to an older layout.
+            if let sample = output.sample, sample.time > layoutTime {
+                layoutTime = sample.time
+                changed = catalog.apply(.spacesChanged(sample.census.layout))
+            }
+            changed = catalog.apply(.appScanned(pid: pid, .answered(windows, undescribed: output.undescribed))) || changed
+            noteSearch(tracked, pid, output)
             if pid == frontmostPID, let focused = output.focused, catalog.contains(focused) {
                 changed = catalog.apply(.windowFocused(focused)) || changed
             }
-            if tracked.observer == nil { retry(tracked, pid) }
+            if tracked.observer == nil || output.isIncomplete {
+                retry(tracked, pid)
+            } else {
+                tracked.retryIndex = 0
+            }
         } else {
             retry(tracked, pid)
         }
 
         if tracked.rescanWanted {
             tracked.rescanWanted = false
-            scheduleScan(pid, after: .milliseconds(50))
+            scheduleScan(pid, after: 0.05)
         }
         if changed { onChange?() }
+    }
+
+    /// Continues looking for windows on other Spaces a little later, a limited number of times.
+    private func noteSearch(_ tracked: TrackedApp, _ pid: pid_t, _ output: ScanOutput) {
+        let missing = output.elementsMissing
+        tracked.searches = tracked.searches.filter { missing.contains($0.key) }
+        if missing.contains(where: { tracked.searches[$0] == nil }) {
+            // A newcomer may have any element id, so its search starts over.
+            tracked.nextElementID = 0
+        } else {
+            tracked.nextElementID = output.nextElementID
+        }
+        for id in missing { tracked.searches[id, default: 0] += 1 }
+        if tracked.searches.values.contains(where: { $0 < Self.maximumSearches }) {
+            scheduleScan(pid, after: 1)
+        }
     }
 
     private func retry(_ tracked: TrackedApp, _ pid: pid_t) {
@@ -256,18 +327,18 @@ public final class AXWindowSource: CatalogProviding {
                 let id = AXScanner.windowID(of: element.ref)
                 DispatchQueue.main.async { AXWindowSource.current?.windowReportedFocused(id, pid: pid) }
             }
-            scheduleScan(pid, after: .milliseconds(50))
+            scheduleScan(pid, after: 0.05)
         case kAXTitleChangedNotification:
             // Some apps retitle constantly (terminals, browsers); this is the least urgent update.
-            scheduleScan(pid, after: .milliseconds(300))
+            scheduleScan(pid, after: 0.3)
         case kAXUIElementDestroyedNotification:
             // Fires for every kind of element; only a known window matters.
             let isKnownWindow = elementOwner.contains { id, owner in
                 owner == pid && elements[id].map { CFEqual($0.ref, element.ref) } == true
             }
-            if isKnownWindow { scheduleScan(pid, after: .milliseconds(50)) }
+            if isKnownWindow { scheduleScan(pid, after: 0.05) }
         default:
-            scheduleScan(pid, after: .milliseconds(50))
+            scheduleScan(pid, after: 0.05)
         }
     }
 

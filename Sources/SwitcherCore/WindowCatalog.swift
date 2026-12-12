@@ -17,6 +17,8 @@ public struct WindowCatalog: Sendable {
         case focusLeftCatalog
         /// Front-to-back order of windows on screen, used only for windows never focused.
         case seedOrder([WindowID])
+        /// The Spaces changed, or a different one is showing.
+        case spacesChanged(SpaceLayout)
     }
 
     private struct Entry: Sendable {
@@ -28,6 +30,7 @@ public struct WindowCatalog: Sendable {
     private var apps: [Int32: AppFacts] = [:]
     private var entries: [WindowID: Entry] = [:]
     private var seedRank: [WindowID: Int] = [:]
+    private var spaces = SpaceLayout()
     private var focusClock: UInt64 = 0
     private var discoveryClock: UInt64 = 0
     /// A focus report for a window that has not been scanned yet.
@@ -55,10 +58,22 @@ public struct WindowCatalog: Sendable {
         case .appScanned(_, .noAnswer):
             return false
 
-        case .appScanned(let pid, .answered(let reported)):
+        case .spacesChanged(let layout):
+            guard layout != spaces else { return false }
+            spaces = layout
+            // A window left behind on another Space cannot have the user's focus any more.
+            if let focusedWindow, isElsewhere(focusedWindow) { self.focusedWindow = nil }
+            return true
+
+        case .appScanned(let pid, .answered(let reported, let undescribed)):
             let admitted = reported.filter { $0.pid == pid && WindowAdmission.admits($0) }
             let admittedIDs = Set(admitted.map(\.id))
-            var changed = removeWindows { $0.facts.pid == pid && !admittedIDs.contains($0.facts.id) }
+            var changed = removeWindows { $0.facts.pid == pid && !admittedIDs.contains($0.facts.id) && undescribed[$0.facts.id] == nil }
+            for (id, spaces) in undescribed where !spaces.isEmpty {
+                guard let entry = entries[id], entry.facts.spaces != spaces else { continue }
+                entries[id]?.facts.spaces = spaces
+                changed = true
+            }
             for facts in admitted {
                 if var entry = entries[facts.id] {
                     guard entry.facts != facts else { continue }
@@ -78,6 +93,8 @@ public struct WindowCatalog: Sendable {
                 pendingFocus = id
                 return false
             }
+            // On an empty desktop the front app still names its window on the desktop it left.
+            guard !isElsewhere(id) else { return false }
             guard focusedWindow != id || ordered.first?.id != id else { return false }
             markFocused(id)
             return true
@@ -101,7 +118,7 @@ public struct WindowCatalog: Sendable {
             return WindowSnapshot(
                 id: entry.facts.id, pid: entry.facts.pid, appName: app.name, title: entry.facts.title,
                 size: entry.facts.size, isMinimized: entry.facts.isMinimized, isAppHidden: app.isHidden,
-                isFullscreen: entry.facts.isFullscreen
+                isFullscreen: entry.facts.isFullscreen, otherSpace: spaces.otherSpace(for: entry.facts.spaces)
             )
         }
     }
@@ -113,6 +130,10 @@ public struct WindowCatalog: Sendable {
     }
 
     public func contains(_ id: WindowID) -> Bool { entries[id] != nil }
+
+    private func isElsewhere(_ id: WindowID) -> Bool {
+        entries[id].map { spaces.otherSpace(for: $0.facts.spaces) != nil } ?? false
+    }
 
     private mutating func markFocused(_ id: WindowID) {
         focusClock += 1

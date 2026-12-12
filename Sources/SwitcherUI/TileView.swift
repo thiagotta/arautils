@@ -3,13 +3,14 @@ import AraDesign
 import SwitcherCore
 
 /// One window in the switcher: a slot showing the window's thumbnail or, without one, its app
-/// icon; a state badge; and a label row with a small icon and the title.
+/// icon; a state badge; the desktop it is on when that is not showing; and a label row with a small icon and the title.
 @MainActor
 final class TileView: NSView {
     private let slot = NSView()
     private let slotIcon = NSImageView()
     private let thumbnailView = ThumbnailView()
     private let badge = BadgeView()
+    private let desktopLabel = DesktopLabelView()
     private let labelIcon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private var slotHeight: CGFloat = 112
@@ -49,6 +50,7 @@ final class TileView: NSView {
         thumbnailView.isHidden = true
         slot.addSubview(thumbnailView)
         slot.addSubview(badge)
+        slot.addSubview(desktopLabel)
 
         labelIcon.imageScaling = .scaleProportionallyUpOrDown
         addSubview(labelIcon)
@@ -83,6 +85,7 @@ final class TileView: NSView {
         labelIcon.image = icon
         label.stringValue = window.displayTitle
         badge.state = window.state
+        desktopLabel.desktop = window.otherDesktop
         toolTip = window.displayTitle == window.appName ? window.appName : "\(window.appName) — \(window.displayTitle)"
         setAccessibilityLabel(SelectionAnnouncement.text(for: window, position: position, total: total))
         needsLayout = true
@@ -101,6 +104,9 @@ final class TileView: NSView {
         layoutThumbnail()
         // The slot is not flipped, so "top-leading" is measured from its top edge.
         badge.frame = NSRect(x: 6, y: slot.bounds.height - 6 - BadgeView.side, width: BadgeView.side, height: BadgeView.side)
+        let room = slot.bounds.width - 12 - (badge.isHidden ? 0 : BadgeView.side + Tokens.Space.xs)
+        let width = desktopLabel.fit(in: room)
+        desktopLabel.frame = NSRect(x: slot.bounds.width - 6 - width, y: badge.frame.minY, width: width, height: BadgeView.side)
 
         let rowY = slot.frame.maxY + Tokens.Space.sm
         let rowHeight: CGFloat = 20
@@ -236,5 +242,63 @@ final class BadgeView: NSView {
         symbol.image = NSImage(systemSymbolName: name, accessibilityDescription: description)
         toolTip = description
         isHidden = false
+    }
+}
+
+/// A capsule naming the desktop a window is on, shortened to its number when space is tight.
+@MainActor
+final class DesktopLabelView: NSView {
+    private let text = NSTextField(labelWithString: "")
+
+    /// The desktop's number, or nil to show nothing.
+    var desktop: Int? {
+        didSet {
+            isHidden = desktop == nil
+            toolTip = desktop.map(Self.name)
+        }
+    }
+
+    private static func name(_ desktop: Int) -> String { "Desktop \(desktop)" }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = BadgeView.side / 2
+        text.font = Tokens.Typeface.desktopLabel
+        text.textColor = .white
+        text.alignment = .center
+        // The tile speaks for all its parts.
+        text.setAccessibilityElement(false)
+        addSubview(text)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Chooses the longest text that fits and returns the width it needs.
+    func fit(in room: CGFloat) -> CGFloat {
+        guard let desktop else { return 0 }
+        var width: CGFloat = 0
+        for candidate in [Self.name(desktop), "\(desktop)"] {
+            text.stringValue = candidate
+            width = max(BadgeView.side, ceil(text.intrinsicContentSize.width) + 2 * 6)
+            if width <= room { break }
+        }
+        return width
+    }
+
+    override func layout() {
+        super.layout()
+        let height = ceil(text.intrinsicContentSize.height)
+        text.frame = NSRect(x: 0, y: ((bounds.height - height) / 2).rounded(), width: bounds.width, height: height)
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Tokens.Color.badgeFill.cgColor
+        layer?.borderColor = Tokens.Color.badgeOutline.cgColor
+        layer?.borderWidth = 1 / max(1, window?.backingScaleFactor ?? 2)
     }
 }

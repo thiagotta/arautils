@@ -17,11 +17,27 @@ public enum PrivateSymbols {
     /// `responsibility_get_pid_responsible_for_pid`: the process whose permissions apply to a pid.
     public typealias ResponsiblePID = @convention(c) (pid_t) -> pid_t
 
+    /// `_AXUIElementCreateWithRemoteToken`: an accessibility element from its process and element id.
+    public typealias AXCreateWithToken = @convention(c) (CFData) -> Unmanaged<AXUIElement>?
+    /// `CGSMainConnectionID`: this process's connection to the WindowServer.
+    public typealias MainConnection = @convention(c) () -> Int32
+    /// `CGSCopyManagedDisplaySpaces`: the Spaces of every display.
+    public typealias CopyDisplaySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    /// `CGSCopyWindowsWithOptionsAndTags`: the windows on some Spaces, filtered by options.
+    public typealias CopyWindows = @convention(c) (
+        Int32, UInt32, CFArray, UInt32, UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>
+    ) -> Unmanaged<CFArray>?
+
     public static let axGetWindow: AXGetWindow? = lookup("_AXUIElementGetWindow")
     public static let getProcessForPID: GetProcessForPID? = lookup("GetProcessForPID")
     public static let setFrontProcess: SetFrontProcess? = lookup("_SLPSSetFrontProcessWithOptions")
     public static let postEventRecord: PostEventRecord? = lookup("SLPSPostEventRecordTo")
     public static let responsiblePID: ResponsiblePID? = lookup("responsibility_get_pid_responsible_for_pid")
+
+    public static let axCreateWithToken: AXCreateWithToken? = lookup("_AXUIElementCreateWithRemoteToken")
+    public static let mainConnection: MainConnection? = lookup("CGSMainConnectionID")
+    public static let copyDisplaySpaces: CopyDisplaySpaces? = lookup("CGSCopyManagedDisplaySpaces")
+    public static let copyWindows: CopyWindows? = lookup("CGSCopyWindowsWithOptionsAndTags")
 
     /// `_SLPSSetFrontProcessWithOptions` mode: the request comes from the user.
     public static let frontProcessUserGenerated: UInt32 = 0x200
@@ -34,6 +50,10 @@ public enum PrivateSymbols {
             ("_SLPSSetFrontProcessWithOptions", setFrontProcess != nil),
             ("SLPSPostEventRecordTo", postEventRecord != nil),
             ("responsibility_get_pid_responsible_for_pid", responsiblePID != nil),
+            ("_AXUIElementCreateWithRemoteToken", axCreateWithToken != nil),
+            ("CGSMainConnectionID", mainConnection != nil),
+            ("CGSCopyManagedDisplaySpaces", copyDisplaySpaces != nil),
+            ("CGSCopyWindowsWithOptionsAndTags", copyWindows != nil),
         ]
     }
 

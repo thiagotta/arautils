@@ -165,7 +165,7 @@ public final class SwitcherCoordinator {
             guard items.indices.contains(index) else { return }
             let target = items[index]
             // Committing to the window that already has focus must change nothing.
-            guard target.id != focusedAtStart || target.isMinimized || target.isAppHidden else { return }
+            guard target.id != focusedAtStart || target.isMinimized || target.isAppHidden || target.otherSpace != nil else { return }
             let span = PerfSpan("switcher.commit")
             focuser.focus(target)
             span.end()
@@ -184,10 +184,11 @@ public final class SwitcherCoordinator {
     }
 
     /// Captures what the user is looking at first: windows nearest the selection, then outwards.
-    /// Minimised and hidden windows are not on screen, so they keep whatever image they had.
+    /// Minimised and hidden windows, and windows on other Spaces, are not on screen, so they keep
+    /// whatever image they had.
     private func refreshThumbnails(from provider: ThumbnailProviding, around selection: Int) {
         let wanted = items.enumerated()
-            .filter { !$0.element.isMinimized && !$0.element.isAppHidden }
+            .filter { !$0.element.isMinimized && !$0.element.isAppHidden && $0.element.otherSpace == nil }
             .sorted { abs($0.offset - selection) < abs($1.offset - selection) }
             .map(\.element)
         guard !wanted.isEmpty else { return }

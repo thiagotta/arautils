@@ -30,8 +30,8 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 | `AraCore` | `KeyCombo`, `Modifiers`, `Log`, `Debouncer` | unit tests |
 | `AraDesign` | `Tokens` (spacing, radii, type, motion), glass container view | snapshots |
 | `AraPlatform` | `HotkeyCenter` (Carbon), `ModifierWatcher` (event tap + polling), `Permissions`, `PrivateSymbols` | manual + live |
-| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `TileLayout`, boundary protocols | unit tests (the bulk of the suite) |
-| `SwitcherPlatform` | `AXWindowSource`, `WindowFocuser`, `ThumbnailService`, `AppIconCache` | live |
+| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `TileLayout`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, boundary protocols | unit tests (the bulk of the suite) |
+| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `WindowFocuser`, `ThumbnailService`, `AppIconCache` | live |
 | `SwitcherUI` | `SwitcherPanelController`, `TileView`, fixtures | snapshot gallery |
 | `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SnapshotRunner` | launch + snapshots |
 
@@ -46,10 +46,12 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
                        ▲
                        │ ordered snapshot
  AX observers ─► AXWindowSource ─► WindowCatalog (pure, MRU + filtering)
- NSWorkspace ──┘
+ NSWorkspace ──┤
+ SpaceService ─┘ (WindowServer census)
 ```
 
 - `WindowCatalog` is a value type mutated only on the main actor by events from `AXWindowSource`. Summoning the switcher reads it; no IPC happens on that path.
+- Apps list only their windows on the Spaces that are showing. `SpaceService` takes a census of all windows from the WindowServer, and the pure `WindowReconciler` decides which other windows to look up and which are merely closed windows still in memory. Without the private symbols behind it, the switcher lists the current Space only.
 - `SwitcherMachine` maps inputs (`trigger`, `holdReleased`, `move`, `cancel`, `showDelayElapsed`, …) to effects (`present`, `select`, `commit`, `dismiss`, …). It knows nothing about windows beyond a count.
 - `SwitcherCoordinator` owns a machine, takes a snapshot of the catalog when a session opens, and executes effects against the injected protocols.
 

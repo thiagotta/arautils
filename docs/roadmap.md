@@ -1,6 +1,6 @@
 # Roadmap
 
-Each iteration is one OpenSpec change that goes through the `ux-design` gates. Order within "Planned" is the intended order, not a commitment.
+Each iteration is one OpenSpec change that goes through the `ux-design` gates and the `qa-review`. Order within "Planned" is the intended order, not a commitment.
 
 ## Window switcher
 
@@ -8,7 +8,7 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates. O
 |---|---|---|---|
 | 1 | `switcher-foundation` | App shell, Accessibility onboarding, live window catalog (current Space, minimised, hidden), MRU order, ⌥⇥ hold-and-release session, glass panel with icon tiles and state badges, focus sequence, snapshot gallery | Built; live checks pending |
 | 2 | `switcher-thumbnails` | Window thumbnails (ScreenCaptureKit, cached, filled in after the panel shows), optional Screen Recording permission, real aspect ratios, pointer hover and click, click-outside to dismiss, key repeat, ↑ ↓ between rows | Built (**MVP**); live checks pending |
-| 3 | `switcher-spaces` | Windows on other Spaces and in full screen (WindowServer enumeration and events), Space badge, cross-Space focus repair, wake/unlock resync | Planned |
+| 3 | `switcher-spaces` | Windows on other Spaces and in full screen (WindowServer census), desktop label, cross-Space focus repair, resync on Space change, wake and unlock | Built; live checks pending |
 | 4 | `switcher-actions` | Close, minimise, full screen, quit and hide from the switcher (W / M / F / Q / H), hover controls, middle-click close | Planned |
 | 5 | `settings` | Settings window: shortcut recorder, show delay, which windows to list (minimised, hidden, current Space, current screen, active app only), tile size, start at login, hide menu bar icon | Planned |
 | 6 | `switcher-shortcuts` | Multiple shortcuts with their own filters (for example ⌥` for the current app's windows), per-app exceptions, optional ⌘⇥ takeover with safe restore | Planned |

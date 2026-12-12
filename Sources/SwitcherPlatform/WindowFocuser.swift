@@ -12,12 +12,18 @@ import SwitcherCore
 ///   2. make its process frontmost while raising only that window,
 ///   3. deliver a synthetic event record that makes the window key,
 ///   4. ask the app to raise it (the only step that needs the app to answer).
+/// For a window on another Space, step 2 also switches Space, after which macOS may focus another
+/// window of the app; focus is therefore checked afterwards and corrected.
 /// Steps 2 and 3 use private symbols; without them it falls back to public API.
 /// The event-record technique for step 3 comes from the MIT-licensed yabai window manager.
 @MainActor
 public final class WindowFocuser: WindowFocusing {
     private let element: @MainActor (WindowID) -> AXUIElement?
     private let queue = DispatchQueue(label: "app.arautils.focus", qos: .userInteractive)
+    /// Seconds after switching to another Space at which focus is checked.
+    private static let checks: [TimeInterval] = [0.5, 1.2]
+    /// Counts requests, so that a newer one cancels the checks of an older one.
+    private var request = 0
 
     public init(element: @escaping @MainActor (WindowID) -> AXUIElement?) {
         self.element = element
@@ -30,7 +36,61 @@ public final class WindowFocuser: WindowFocusing {
             pid: window.pid, windowID: window.id.raw, element: element(window.id).map(AXElement.init),
             isMinimized: window.isMinimized
         )
-        queue.async { Self.perform(target) }
+        request += 1
+        let number = request
+        let origin = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let started = ProcessInfo.processInfo.systemUptime
+        let listedElsewhere = window.otherSpace != nil
+        queue.async {
+            // The snapshot can be behind when the user has only just changed Space.
+            let isElsewhere = !target.isMinimized && (SpaceService.isElsewhere(WindowID(target.windowID)) ?? listedElsewhere)
+            if isElsewhere {
+                DispatchQueue.main.async { self.verify(target, number, origin: origin, started: started) }
+            }
+            Self.perform(target)
+        }
+    }
+
+    private func verify(_ target: Target, _ number: Int, origin: pid_t?, started: TimeInterval) {
+        var repair = FocusRepair(target: WindowID(target.windowID), targetPID: target.pid, originPID: origin)
+        Task { [weak self] in
+            var checks = Self.checks[...]
+            while let next = checks.first {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self, self.request == number else { return }
+                let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                guard ProcessInfo.processInfo.systemUptime - started >= next else {
+                    repair.noteFrontmost(front)
+                    continue
+                }
+                checks.removeFirst()
+                let focused = front == target.pid ? await Self.focusedWindow(of: target.pid) : nil
+                guard self.request == number else { return }
+                let decision = repair.check(
+                    frontmostPID: front, focusedWindow: focused, userClicked: Self.clicked(since: started)
+                )
+                Log.switcher.info("Focus \(next, format: .fixed(precision: 1)) s after switching Space: \(String(describing: decision), privacy: .public)")
+                guard decision == .retry else { return }
+                // An app that does not answer would hold up the next switch, so do not ask it.
+                let answers = focused != nil || front != target.pid
+                self.queue.async { Self.perform(target, askApp: answers) }
+            }
+        }
+    }
+
+    /// Reads from the app off the main thread, and apart from the queue that switches windows.
+    private static func focusedWindow(of pid: pid_t) async -> WindowID? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: AXScanner.focusedWindow(pid: pid)) }
+        }
+    }
+
+    /// Whether a physical mouse button went down after the given uptime.
+    private static func clicked(since start: TimeInterval) -> Bool {
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        return [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown].contains {
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < elapsed
+        }
     }
 
     private struct Target: Sendable {
@@ -40,7 +100,7 @@ public final class WindowFocuser: WindowFocusing {
         var isMinimized: Bool
     }
 
-    private nonisolated static func perform(_ target: Target) {
+    private nonisolated static func perform(_ target: Target, askApp: Bool = true) {
         if target.isMinimized, let element = target.element {
             AXUIElementSetAttributeValue(element.ref, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }
@@ -56,7 +116,7 @@ public final class WindowFocuser: WindowFocusing {
             NSRunningApplication(processIdentifier: target.pid)?.activate()
         }
 
-        if let element = target.element {
+        if askApp, let element = target.element {
             AXUIElementPerformAction(element.ref, kAXRaiseAction as CFString)
             if PrivateSymbols.postEventRecord == nil {
                 AXUIElementSetAttributeValue(element.ref, kAXMainAttribute as CFString, kCFBooleanTrue)

@@ -17,14 +17,17 @@ public struct WindowFacts: Equatable, Sendable {
     public var size: CGSize
     public var isMinimized: Bool
     public var isFullscreen: Bool
+    /// The Spaces the window is on; empty when unknown.
+    public var spaces: [SpaceID]
 
     public init(
         id: WindowID, pid: Int32, role: String = "AXWindow", subrole: String? = "AXStandardWindow",
         title: String, size: CGSize = CGSize(width: 800, height: 600),
-        isMinimized: Bool = false, isFullscreen: Bool = false
+        isMinimized: Bool = false, isFullscreen: Bool = false, spaces: [SpaceID] = []
     ) {
         self.id = id
         self.pid = pid
+        self.spaces = spaces
         self.role = role
         self.subrole = subrole
         self.title = title
@@ -52,7 +55,9 @@ public struct AppFacts: Equatable, Sendable {
 /// The answer to "which windows does this app have?". An app that did not answer is not an app
 /// with no windows, and the two must never be confused.
 public enum ScanResult: Equatable, Sendable {
-    case answered([WindowFacts])
+    /// `undescribed` holds windows that exist but that the app gave no facts for, with their
+    /// Spaces if known (else empty): entries already listed stay, and no new ones are created.
+    case answered([WindowFacts], undescribed: [WindowID: [SpaceID]] = [:])
     case noAnswer
 }
 
@@ -68,11 +73,14 @@ public struct WindowSnapshot: Equatable, Identifiable, Sendable {
     public var isMinimized: Bool
     public var isAppHidden: Bool
     public var isFullscreen: Bool
+    /// Where the window is, or nil when it is on a Space that is showing.
+    public var otherSpace: OtherSpace?
 
     public init(
         id: WindowID, pid: Int32, appName: String, title: String, size: CGSize = CGSize(width: 800, height: 600),
-        isMinimized: Bool = false, isAppHidden: Bool = false, isFullscreen: Bool = false
+        isMinimized: Bool = false, isAppHidden: Bool = false, isFullscreen: Bool = false, otherSpace: OtherSpace? = nil
     ) {
+        self.otherSpace = otherSpace
         self.id = id
         self.pid = pid
         self.appName = appName
@@ -95,6 +103,13 @@ public struct WindowSnapshot: Equatable, Identifiable, Sendable {
         if isAppHidden { return .hidden }
         if isFullscreen { return .fullscreen }
         return nil
+    }
+
+    /// The number of the desktop the window is on, when that desktop is not showing. A minimised
+    /// window is in the Dock and comes back on the current desktop, so it has none.
+    public var otherDesktop: Int? {
+        guard !isMinimized, !isFullscreen, case .desktop(let number) = otherSpace else { return nil }
+        return number
     }
 
     /// Width divided by height, or nil when the size is unknown.
@@ -137,6 +152,7 @@ public enum SelectionAnnouncement {
         case .fullscreen: parts.append("Full screen")
         case nil: break
         }
+        if let desktop = window.otherDesktop { parts.append("Desktop \(desktop)") }
         parts.append("\(position) of \(total)")
         return parts.joined(separator: ", ")
     }

@@ -65,3 +65,10 @@ Without Screen Recording permission AraUtils SHALL NOT attempt any capture and S
 #### Scenario: Permission not granted
 - **WHEN** the switcher is shown without Screen Recording permission
 - **THEN** tiles show app icons and no system prompt appears
+
+### Requirement: Windows on other Spaces keep their last picture
+AraUtils SHALL NOT capture windows on Spaces that are not showing. Their tiles SHALL show the last picture taken, or the app icon when there is none.
+
+#### Scenario: Seen earlier
+- **WHEN** a window was pictured in the switcher and the user then moves to another desktop
+- **THEN** its tile still shows that picture

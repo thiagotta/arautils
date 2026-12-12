@@ -18,6 +18,7 @@ public enum Tokens {
 
     public enum Typeface {
         public static var tileTitle: NSFont { .systemFont(ofSize: 12, weight: .medium) }
+        public static var desktopLabel: NSFont { .systemFont(ofSize: 10, weight: .semibold) }
         public static var empty: NSFont { .systemFont(ofSize: 13, weight: .regular) }
     }
 

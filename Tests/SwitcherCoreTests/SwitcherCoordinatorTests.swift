@@ -62,7 +62,7 @@ import Testing
     func sessionDidEnd() { ended += 1 }
 }
 
-@MainActor private final class FakeScheduler: Scheduling {
+@MainActor final class FakeScheduler: Scheduling {
     final class Job: Cancellable {
         var fireAt: TimeInterval
         let interval: TimeInterval?
@@ -364,6 +364,23 @@ import Testing
         h.catalog.orderedWindows[2].isAppHidden = true
         h.show()
         #expect(h.thumbnails.requested == [[1]])
+    }
+
+    @Test func windowsOnOtherSpacesAreNotCapturedButKeepTheirPicture() {
+        let h = Harness(thumbnailsEnabled: true)
+        h.catalog.orderedWindows[2].otherSpace = .desktop(2)
+        h.thumbnails.cache[WindowID(3)] = FakeThumbnails.image()
+        h.show()
+        #expect(h.thumbnails.requested == [[2, 1]])
+        #expect(h.presenter.presentedThumbnails?.keys.map(\.raw) == [3])
+    }
+
+    @Test func choosingAWindowElsewhereAlwaysSwitchesToIt() {
+        let h = Harness(windows: [1], focused: 1)
+        h.catalog.orderedWindows[0].otherSpace = .desktop(2)
+        h.show()
+        h.coordinator.holdChanged(isDown: false)
+        #expect(h.focuser.focused == [1])
     }
 
     @Test func arrivingThumbnailsAreShownInPlace() {

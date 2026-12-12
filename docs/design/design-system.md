@@ -21,13 +21,14 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | `radius.panel` | 28 | HUD panel |
 | `radius.tile` | 12 | tile (= panel radius − panel padding) |
 | `radius.thumb` | 6 | thumbnail slot inside a tile (≈ tile radius − tile padding, floor 6) |
-| `radius.badge` | capsule | state badges |
+| `radius.badge` | capsule | state badges, desktop label |
 
 ### Type (SF Pro, system)
 
 | Token | Size / weight | Use |
 |---|---|---|
 | `type.tileTitle` | 12 medium | tile label |
+| `type.desktopLabel` | 10 semibold, white | desktop label on tiles |
 | `type.empty` | 13 regular, secondary colour | empty-state line |
 | `type.body` | 13 regular | windows, onboarding text |
 | `type.headline` | 13 semibold | onboarding row titles |
@@ -75,6 +76,8 @@ Borderless non-activating panel above all windows, centred on the screen with ke
 ```
 
 State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule in the badge fill. The fill does not follow the system appearance, because the thumbnail beneath it doesn't either.
+
+The desktop label sits in the slot's top-trailing corner, level with the state badge: an 18 pt capsule in the badge fill with 6 pt side padding and `type.desktopLabel`, reading "Desktop 2". It appears only for windows on another ordinary desktop, and shortens to the number when the full name does not fit beside the state badge.
 
 ### Onboarding / permission window
 
