@@ -1,0 +1,83 @@
+# arautils design system
+
+Single source of truth for visual tokens and reusable patterns. Code reads these values from `AraDesign.Tokens`; change both together. Maintained through the `ux-design` skill.
+
+## Tokens
+
+### Spacing (pt, 4 pt grid)
+
+| Token | Value | Use |
+|---|---|---|
+| `space.xs` | 4 | icon-to-badge, tight pairs |
+| `space.sm` | 8 | tile gap, tile inner padding, icon-to-label |
+| `space.md` | 12 | settings row gap |
+| `space.lg` | 16 | HUD panel padding |
+| `space.xl` | 24 | window content margins |
+
+### Radii (pt, continuous corners, concentric)
+
+| Token | Value | Use |
+|---|---|---|
+| `radius.panel` | 28 | HUD panel |
+| `radius.tile` | 12 | tile (= panel radius − panel padding) |
+| `radius.thumb` | 6 | thumbnail slot inside a tile (≈ tile radius − tile padding, floor 6) |
+| `radius.badge` | capsule | state badges |
+
+### Type (SF Pro, system)
+
+| Token | Size / weight | Use |
+|---|---|---|
+| `type.tileTitle` | 12 medium | tile label |
+| `type.empty` | 13 regular, secondary colour | empty-state line |
+| `type.body` | 13 regular | windows, onboarding text |
+| `type.headline` | 13 semibold | onboarding row titles |
+| `type.title` | 22 bold | onboarding heading |
+
+### Colour roles
+
+| Role | Source |
+|---|---|
+| Primary text | `labelColor` |
+| Secondary text | `secondaryLabelColor` |
+| Selection fill | `controlAccentColor` at 22% |
+| Selection ring | `controlAccentColor`, 2 pt (3 pt under Increase Contrast) |
+| Hover fill | `labelColor` at 8% |
+| Thumbnail placeholder fill | `labelColor` at 6% |
+| Hairline | `separatorColor`, 1 physical pixel |
+
+### Motion
+
+| Token | Value | Use |
+|---|---|---|
+| `motion.showDelay` | 100 ms | delay before the switcher appears, measured from key press |
+| `motion.hotPath` | none | summon, selection, dismiss |
+| `motion.standard` | 200 ms ease-out | non-hot-path transitions |
+
+## Patterns
+
+### HUD panel
+
+Borderless non-activating panel above all windows, centred on the screen with keyboard focus. Liquid Glass container (`NSGlassEffectView`, regular style) with `radius.panel`, `space.lg` padding and the system shadow. Under Reduce Transparency: opaque `windowBackgroundColor` with a hairline border. Never becomes the key window and never activates the app.
+
+### Switcher tile
+
+```
+┌──────────────────────────┐  tile: radius.tile, padding space.sm
+│ ┌──────────────────────┐ │
+│ │                      │ │  slot: height by size class (112 / 88 / 72),
+│ │   thumbnail or icon  │ │        width = aspect × height, clamped 1.0–2.2 × height,
+│ │                      │ │        radius.thumb; placeholder = app icon at 56% of slot height
+│ └──────────────────────┘ │
+│ ◉ Window title…          │  label row: 20 pt, app icon 16 + space.xs·1.5 + type.tileTitle,
+└──────────────────────────┘             truncating tail
+```
+
+State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule, material fill, secondary label colour.
+
+### Onboarding / permission window
+
+Standard titled window, 480 pt wide, `space.xl` margins. App icon, `type.title` heading, one row per permission: status symbol (green `checkmark.circle.fill` or secondary `circle`), `type.headline` name, `type.body` reason in secondary colour, one trailing button that opens the exact System Settings pane. Rows update live when a grant is detected.
+
+### Menu bar item
+
+Template SF Symbol (`rectangle.on.rectangle`). Plain `NSMenu`: status lines when something needs attention, Permissions…, About arautils, Quit arautils (⌘Q).

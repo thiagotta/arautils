@@ -1,0 +1,148 @@
+/// The switcher's model of which windows exist and how recently each was used.
+///
+/// A pure value type: system adapters feed it `Event`s, and the switcher reads `ordered`.
+/// Order is most-recently-focused first; windows never focused follow in the front-to-back
+/// order they were first seen in, then in discovery order.
+public struct WindowCatalog: Sendable {
+    public enum Event: Sendable {
+        /// An app appeared or its facts (such as hidden) changed.
+        case appUpdated(AppFacts)
+        /// An app quit.
+        case appRemoved(pid: Int32)
+        /// An app was asked for its windows.
+        case appScanned(pid: Int32, ScanResult)
+        /// The system named this window as the one the user is now in.
+        case windowFocused(WindowID)
+        /// Keyboard focus went somewhere that is not a listed window (desktop, unlisted window).
+        case focusLeftCatalog
+        /// Front-to-back order of windows on screen, used only for windows never focused.
+        case seedOrder([WindowID])
+    }
+
+    private struct Entry: Sendable {
+        var facts: WindowFacts
+        var focusStamp: UInt64?
+        var discovery: UInt64
+    }
+
+    private var apps: [Int32: AppFacts] = [:]
+    private var entries: [WindowID: Entry] = [:]
+    private var seedRank: [WindowID: Int] = [:]
+    private var focusClock: UInt64 = 0
+    private var discoveryClock: UInt64 = 0
+    /// A focus report for a window that has not been scanned yet.
+    private var pendingFocus: WindowID?
+
+    /// The listed window that has keyboard focus, if any.
+    public private(set) var focusedWindow: WindowID?
+
+    public init() {}
+
+    /// Applies an event. Returns true when `ordered` or `focusedWindow` may have changed.
+    @discardableResult
+    public mutating func apply(_ event: Event) -> Bool {
+        switch event {
+        case .appUpdated(let app):
+            guard apps[app.pid] != app else { return false }
+            apps[app.pid] = app
+            return true
+
+        case .appRemoved(let pid):
+            let hadApp = apps.removeValue(forKey: pid) != nil
+            let removed = removeWindows { $0.facts.pid == pid }
+            return hadApp || removed
+
+        case .appScanned(_, .noAnswer):
+            return false
+
+        case .appScanned(let pid, .answered(let reported)):
+            let admitted = reported.filter { $0.pid == pid && WindowAdmission.admits($0) }
+            let admittedIDs = Set(admitted.map(\.id))
+            var changed = removeWindows { $0.facts.pid == pid && !admittedIDs.contains($0.facts.id) }
+            for facts in admitted {
+                if var entry = entries[facts.id] {
+                    guard entry.facts != facts else { continue }
+                    entry.facts = facts
+                    entries[facts.id] = entry
+                } else {
+                    discoveryClock += 1
+                    entries[facts.id] = Entry(facts: facts, focusStamp: nil, discovery: discoveryClock)
+                    if pendingFocus == facts.id { markFocused(facts.id) }
+                }
+                changed = true
+            }
+            return changed
+
+        case .windowFocused(let id):
+            guard entries[id] != nil else {
+                pendingFocus = id
+                return false
+            }
+            guard focusedWindow != id || ordered.first?.id != id else { return false }
+            markFocused(id)
+            return true
+
+        case .focusLeftCatalog:
+            pendingFocus = nil
+            guard focusedWindow != nil else { return false }
+            focusedWindow = nil
+            return true
+
+        case .seedOrder(let ids):
+            seedRank = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            return true
+        }
+    }
+
+    /// Windows in the order the switcher offers them.
+    public var ordered: [WindowSnapshot] {
+        entries.values.sorted { precedes($0, $1) }.compactMap { entry in
+            guard let app = apps[entry.facts.pid] else { return nil }
+            return WindowSnapshot(
+                id: entry.facts.id, pid: entry.facts.pid, appName: app.name, title: entry.facts.title,
+                size: entry.facts.size, isMinimized: entry.facts.isMinimized, isAppHidden: app.isHidden,
+                isFullscreen: entry.facts.isFullscreen
+            )
+        }
+    }
+
+    /// Whether the first window in `ordered` is the one with keyboard focus.
+    public var firstHasFocus: Bool {
+        guard let focusedWindow else { return false }
+        return ordered.first?.id == focusedWindow
+    }
+
+    public func contains(_ id: WindowID) -> Bool { entries[id] != nil }
+
+    private mutating func markFocused(_ id: WindowID) {
+        focusClock += 1
+        entries[id]?.focusStamp = focusClock
+        focusedWindow = id
+        pendingFocus = nil
+    }
+
+    private mutating func removeWindows(where shouldRemove: (Entry) -> Bool) -> Bool {
+        let doomed = entries.filter { shouldRemove($0.value) }.map(\.key)
+        for id in doomed {
+            entries.removeValue(forKey: id)
+            seedRank.removeValue(forKey: id)
+            if focusedWindow == id { focusedWindow = nil }
+        }
+        return !doomed.isEmpty
+    }
+
+    private func precedes(_ a: Entry, _ b: Entry) -> Bool {
+        switch (a.focusStamp, b.focusStamp) {
+        case let (x?, y?): return x > y
+        case (_?, nil): return true
+        case (nil, _?): return false
+        case (nil, nil):
+            switch (seedRank[a.facts.id], seedRank[b.facts.id]) {
+            case let (x?, y?): return x < y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return a.discovery < b.discovery
+            }
+        }
+    }
+}

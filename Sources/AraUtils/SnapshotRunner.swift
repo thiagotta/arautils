@@ -1,0 +1,136 @@
+import AppKit
+import AraPlatform
+import SwitcherCore
+import SwiftUI
+import SwitcherUI
+
+/// Renders every switcher state from fixtures to PNG files for design review.
+/// Needs no permissions. Liquid Glass cannot be drawn offscreen, so the panel uses its opaque
+/// background here; glass is checked in the running app.
+@MainActor
+enum SnapshotRunner {
+    private static let screen = CGSize(width: 1512, height: 944)
+    private static let margin: CGFloat = 48
+
+    static func run(outputDirectory: String) -> Int32 {
+        _ = NSApplication.shared
+        // Outside a bundle the app has no icon of its own; use the one that ships in the bundle.
+        if let icon = NSImage(contentsOfFile: "Resources/AppIcon.icns") { NSApp.applicationIconImage = icon }
+        let directory = URL(fileURLWithPath: outputDirectory, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            FileHandle.standardError.write(Data("Cannot create \(outputDirectory): \(error.localizedDescription)\n".utf8))
+            return 1
+        }
+
+        let cases: [(name: String, count: Int, selection: Int?)] = [
+            ("empty", 0, nil), ("one", 1, 0), ("five", 5, 1), ("fourteen", 14, 9), ("forty", 40, 22),
+            ("overflow", 160, 150),
+        ]
+        // Icon Services loads artwork lazily; draw every fixture icon once so no snapshot catches
+        // a placeholder.
+        let scratch = directory.appendingPathComponent(".warmup.png")
+        if let aqua = NSAppearance(named: .aqua) {
+            _ = render(count: 16, selection: nil, appearance: aqua, to: scratch)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            try? FileManager.default.removeItem(at: scratch)
+        }
+
+        var written = 0
+        for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { continue }
+            for item in cases {
+                let url = directory.appendingPathComponent("switcher-\(item.name)-\(suffix).png")
+                if render(count: item.count, selection: item.selection, appearance: appearance, to: url) {
+                    print(url.path)
+                    written += 1
+                }
+            }
+        }
+        for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { continue }
+            for (name, granted) in [("needed", false), ("granted", true)] {
+                let url = directory.appendingPathComponent("onboarding-\(name)-\(suffix).png")
+                if renderOnboarding(granted: granted, appearance: appearance, to: url) {
+                    print(url.path)
+                    written += 1
+                }
+            }
+        }
+        return written == cases.count * 2 + 4 ? 0 : 1
+    }
+
+    private static func renderOnboarding(granted: Bool, appearance: NSAppearance, to url: URL) -> Bool {
+        let hosted = NSHostingView(rootView: OnboardingContent(accessibilityGranted: granted) {})
+        let frame = NSRect(origin: .zero, size: hosted.fittingSize)
+        let host = WindowBackgroundView(frame: frame)
+        hosted.frame = frame
+        host.addSubview(hosted)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: url)) != nil
+    }
+
+    private static func render(count: Int, selection: Int?, appearance: NSAppearance, to url: URL) -> Bool {
+        let content = SwitcherContentView(backgroundStyle: .opaque, icon: SwitcherFixtures.icon)
+        let size = content.show(items: SwitcherFixtures.windows(count), selection: selection, visibleSize: screen)
+
+        let canvasFrame = NSRect(x: 0, y: 0, width: size.width + 2 * margin, height: size.height + 2 * margin)
+        let canvas = BackdropView(frame: canvasFrame)
+        content.setFrameOrigin(NSPoint(x: margin, y: margin))
+        canvas.addSubview(content)
+
+        // An offscreen window gives the views a backing scale and an appearance to resolve colours in.
+        let window = NSWindow(contentRect: canvasFrame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.contentView = canvas
+        canvas.layoutSubtreeIfNeeded()
+        canvas.displayIfNeeded()
+
+        guard let bitmap = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return false }
+        canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: url)) != nil
+    }
+}
+
+/// Stands in for a window's own background.
+private final class WindowBackgroundView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        bounds.fill()
+    }
+}
+
+/// Stands in for a desktop behind the panel.
+private final class BackdropView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let colors = dark
+            ? [NSColor(calibratedRed: 0.10, green: 0.12, blue: 0.22, alpha: 1), NSColor(calibratedRed: 0.28, green: 0.14, blue: 0.30, alpha: 1)]
+            : [NSColor(calibratedRed: 0.62, green: 0.78, blue: 0.95, alpha: 1), NSColor(calibratedRed: 0.95, green: 0.80, blue: 0.72, alpha: 1)]
+        NSGradient(colors: colors)?.draw(in: bounds, angle: 35)
+    }
+}
+
+/// Prints what the app can and cannot do on this machine.
+@MainActor
+enum Diagnostics {
+    static func run() -> Int32 {
+        print("arautils diagnostics")
+        print("  Accessibility granted: \(AXIsProcessTrusted())")
+        var allAvailable = true
+        for symbol in PrivateSymbols.report {
+            print("  \(symbol.available ? "✓" : "✗") \(symbol.name)")
+            allAvailable = allAvailable && symbol.available
+        }
+        return allAvailable ? 0 : 1
+    }
+}

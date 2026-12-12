@@ -1,0 +1,21 @@
+# arautils
+
+Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an AltTab-style window switcher. See README.md, docs/architecture.md and docs/roadmap.md.
+
+## Commands
+
+- `scripts/test.sh` — unit tests (Swift Testing; plain `swift test` fails without Xcode because of search paths).
+- `scripts/build-app.sh` — builds and signs `build/AraUtils.app`. `scripts/run.sh` also relaunches it.
+- `scripts/ux-snapshots.sh` — renders every surface from fixtures to `.build/ux-snapshots/*.png`.
+- `openspec validate <change> --strict` — validate a change.
+
+## Rules
+
+- Every behaviour change goes through OpenSpec (`openspec/changes/<name>/`), and every user-visible change through the `ux-design` skill's three gates (`ux.md`, then `ux-review.md` plan and screen reviews).
+- `*Core` modules are pure: no AppKit, no IPC, fully unit-tested. System access sits behind the protocols in `SwitcherCore/Boundaries.swift`.
+- Private macOS symbols only in `Sources/AraPlatform/PrivateSymbols.swift`, resolved with `dlsym`, always optional.
+- Never block the main thread on Accessibility or capture calls; the summon path does no IPC.
+- A failed query is "no answer", never "empty".
+- No animation on the switcher's hot path. Visual values come from `AraDesign.Tokens`, mirrored in docs/design/design-system.md.
+- MIT licence: AltTab is GPL-3.0. Use it to learn macOS behaviour only; never port its code.
+- Features that need Accessibility or Screen Recording cannot be verified without a human granting the permission; say so explicitly rather than assuming they work.

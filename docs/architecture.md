@@ -1,0 +1,76 @@
+# Architecture
+
+arautils is one menu-bar app that hosts several utilities. The window switcher is the first; screenshot tools come later. Target: macOS 26, Apple Silicon, Swift 6 language mode, Swift Package Manager only (builds with the Command Line Tools; Xcode is not required).
+
+## Principles
+
+1. **Pure core, thin shell.** Every decision (ordering, filtering, session state, layout) is a pure value type or function with no AppKit or IPC. The shell translates system events into inputs and executes the effects that come back.
+2. **Protocols at every system boundary.** Anything that talks to macOS (Accessibility, hotkeys, capture, focus) sits behind a protocol defined next to the core that uses it, and is injected at the composition root. Tests use small fakes.
+3. **Main actor owns state; blocking calls never run on it.** Accessibility and capture calls run on background queues or actors and return `Sendable` snapshots.
+4. **Private APIs are quarantined.** Only `AraPlatform` resolves private symbols, at run time, each as an optional.
+5. **Features are vertical slices.** A utility is a `<Feature>Core` + `<Feature>Platform` + `<Feature>UI` trio. Shared code moves to an `Ara*` module only when a second feature needs it.
+
+## Modules
+
+```
+AraUtils (executable)        composition root, menu bar, onboarding, snapshot mode
+ ├─ SwitcherUI               panel, tiles (AppKit)            ─┐
+ ├─ SwitcherPlatform         AX window source, focus, capture ─┤ implement protocols from
+ │   └─ AraPlatform          hotkeys, modifier watcher,        │ SwitcherCore
+ │                           permissions, private symbols     ─┘
+ ├─ SwitcherCore             catalog, session machine, coordinator, layout (pure)
+ ├─ AraDesign                design tokens, shared HUD pieces
+ └─ AraCore                  logging, key and modifier value types, small utilities
+```
+
+Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraphics). `*UI` and `*Platform` never import each other. Only the executable sees everything.
+
+| Module | Contents | Tested by |
+|---|---|---|
+| `AraCore` | `KeyCombo`, `Modifiers`, `Log`, `Debouncer` | unit tests |
+| `AraDesign` | `Tokens` (spacing, radii, type, motion), glass container view | snapshots |
+| `AraPlatform` | `HotkeyCenter` (Carbon), `ModifierWatcher` (event tap + polling), `Permissions`, `PrivateSymbols` | manual + live |
+| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `TileLayout`, boundary protocols | unit tests (the bulk of the suite) |
+| `SwitcherPlatform` | `AXWindowSource`, `WindowFocuser`, `ThumbnailService`, `AppIconCache` | live |
+| `SwitcherUI` | `SwitcherPanelController`, `TileView`, fixtures | snapshot gallery |
+| `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SnapshotRunner` | launch + snapshots |
+
+## Switcher data flow
+
+```
+ Carbon hotkeys ─┐                       ┌─► SwitcherPresenting (panel)
+ ModifierWatcher ┼─► SwitcherCoordinator ┼─► WindowFocusing (focus sequence)
+ timers ─────────┘     │   ▲             └─► ThumbnailProviding
+                       ▼   │ effects
+                  SwitcherMachine (pure state machine)
+                       ▲
+                       │ ordered snapshot
+ AX observers ─► AXWindowSource ─► WindowCatalog (pure, MRU + filtering)
+ NSWorkspace ──┘
+```
+
+- `WindowCatalog` is a value type mutated only on the main actor by events from `AXWindowSource`. Summoning the switcher reads it; no IPC happens on that path.
+- `SwitcherMachine` maps inputs (`trigger`, `holdReleased`, `move`, `cancel`, `showDelayElapsed`, …) to effects (`present`, `select`, `commit`, `dismiss`, …). It knows nothing about windows beyond a count.
+- `SwitcherCoordinator` owns a machine, takes a snapshot of the catalog when a session opens, and executes effects against the injected protocols.
+
+## Concurrency
+
+- `@MainActor`: catalog, coordinator, UI, hotkey handling (Carbon delivers on the main thread), AX observer callbacks (their run-loop source is on the main run loop; callbacks only enqueue work).
+- Background concurrent queue: all AX reads and the focus sequence, under a 1 s global AX messaging timeout.
+- Dedicated thread: the modifier event tap's run loop.
+- Actor: `ThumbnailService`, limiting captures in flight.
+- Stale results are discarded by generation counters (per session and per app scan).
+
+## Testing strategy
+
+- **Unit** (`swift test` via `scripts/test.sh`): all pure types, plus the coordinator against fakes. Each OpenSpec scenario that describes logic maps to at least one test.
+- **Snapshot gallery** (`scripts/ux-snapshots.sh`): renders every surface from fixtures to PNG for the `ux-design` skill's screen review. Needs no permissions.
+- **Live**: the Accessibility, focus and capture adapters can only be verified in a running, permitted app. Each change's `ux-review.md` records what was verified live.
+
+## Build and signing
+
+`scripts/build-app.sh` runs `swift build -c release`, assembles `build/AraUtils.app` and signs it with the local `arautils-dev` identity when available (so Accessibility and Screen Recording grants survive rebuilds), falling back to ad-hoc signing.
+
+## Specs and workflow
+
+Behaviour is specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec) under `openspec/`. Each change carries `proposal.md`, delta specs, `design.md`, `tasks.md`, plus `ux.md` and `ux-review.md` from the `ux-design` skill's three gates (design, plan review, screen review).

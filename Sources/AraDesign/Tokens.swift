@@ -1,0 +1,96 @@
+import AppKit
+
+/// Design tokens. Values mirror docs/design/design-system.md; change both together.
+public enum Tokens {
+    public enum Space {
+        public static let xs: CGFloat = 4
+        public static let sm: CGFloat = 8
+        public static let md: CGFloat = 12
+        public static let lg: CGFloat = 16
+        public static let xl: CGFloat = 24
+    }
+
+    public enum Radius {
+        public static let panel: CGFloat = 28
+        public static let tile: CGFloat = 12
+        public static let thumb: CGFloat = 6
+    }
+
+    public enum Typeface {
+        public static var tileTitle: NSFont { .systemFont(ofSize: 12, weight: .medium) }
+        public static var empty: NSFont { .systemFont(ofSize: 13, weight: .regular) }
+    }
+
+    public enum Color {
+        public static var selectionFill: NSColor { .controlAccentColor.withAlphaComponent(0.22) }
+        public static var selectionRing: NSColor { .controlAccentColor }
+        public static var placeholderFill: NSColor { .labelColor.withAlphaComponent(0.06) }
+        public static var badgeFill: NSColor { .labelColor.withAlphaComponent(0.55) }
+    }
+
+    public enum Motion {
+        /// Delay before the switcher appears, measured from the key press.
+        public static let showDelay: TimeInterval = 0.1
+    }
+
+    /// Selection ring width, thicker when the user asks for more contrast.
+    @MainActor public static var selectionRingWidth: CGFloat {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 2
+    }
+}
+
+/// The background of a floating HUD: Liquid Glass, or an opaque surface when the user has asked
+/// for reduced transparency (or when rendering offscreen, where glass cannot draw).
+@MainActor
+public final class HUDBackgroundView: NSView {
+    public enum Style { case glass, opaque }
+
+    public let style: Style
+    /// Add HUD content here.
+    public let contentView = NSView()
+    private var glass: NSGlassEffectView?
+
+    public init(style: Style? = nil, cornerRadius: CGFloat = Tokens.Radius.panel) {
+        self.style = style ?? (NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? .opaque : .glass)
+        super.init(frame: .zero)
+        wantsLayer = true
+        contentView.frame = bounds
+        contentView.autoresizingMask = [.width, .height]
+
+        switch self.style {
+        case .glass:
+            let glass = NSGlassEffectView(frame: bounds)
+            glass.autoresizingMask = [.width, .height]
+            glass.cornerRadius = cornerRadius
+            glass.contentView = contentView
+            addSubview(glass)
+            self.glass = glass
+        case .opaque:
+            layer?.cornerRadius = cornerRadius
+            layer?.cornerCurve = .continuous
+            layer?.masksToBounds = true
+            addSubview(contentView)
+        }
+    }
+
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    public override var wantsUpdateLayer: Bool { true }
+
+    public override func updateLayer() {
+        guard style == .opaque, let layer else { return }
+        layer.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        layer.borderColor = NSColor.separatorColor.cgColor
+        layer.borderWidth = 1 / max(1, window?.backingScaleFactor ?? 2)
+    }
+}
+
+/// Runs a block with implicit Core Animation animations switched off.
+@MainActor
+public func withoutAnimation(_ body: () -> Void) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    body()
+    CATransaction.commit()
+}

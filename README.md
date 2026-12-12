@@ -1,0 +1,61 @@
+# arautils
+
+Small, fast, native utilities for macOS, in one menu-bar app.
+
+| Utility | Status |
+|---|---|
+| **Window switcher** — ⌥⇥ through individual windows in most-recently-used order, like AltTab | In progress (see [roadmap](docs/roadmap.md)) |
+| **Screenshot tools** — capture, annotate and pin, in the spirit of Shottr | Planned |
+
+Requirements: macOS 26 on Apple Silicon. Built with Swift 6 and Swift Package Manager; the Command Line Tools are enough, Xcode is not needed.
+
+## Using the switcher
+
+| Keys | Action |
+|---|---|
+| ⌥⇥ | Switch to the previous window (tap), or open the switcher (hold ⌥) |
+| ⇥ / → while holding ⌥ | Next window |
+| ⇧⇥ / ← while holding ⌥ | Previous window |
+| Release ⌥ | Switch to the selected window |
+| Escape | Cancel |
+
+arautils needs the **Accessibility** permission to see and focus windows. It asks on first launch and starts working as soon as you allow it.
+
+## Build and run
+
+```bash
+scripts/make-signing-identity.sh   # once: local signing identity so permissions survive rebuilds
+scripts/run.sh                     # build, sign and launch build/AraUtils.app
+scripts/test.sh                    # unit tests
+scripts/ux-snapshots.sh            # render every screen from fixtures to .build/ux-snapshots
+```
+
+The first time a build is signed, macOS asks for your login password to let `codesign` use the key; choose **Always Allow**. Without the identity the app is ad-hoc signed and macOS forgets its permissions after every rebuild.
+
+Useful while developing:
+
+```bash
+build/AraUtils.app/Contents/MacOS/AraUtils --diagnose
+log stream --level debug --predicate 'subsystem == "app.arautils"'
+```
+
+## How it is organised
+
+- [docs/architecture.md](docs/architecture.md) — modules, data flow, concurrency and testing strategy.
+- [docs/research/alttab-analysis.md](docs/research/alttab-analysis.md) — how AltTab works, which informed the design.
+- [docs/design/design-system.md](docs/design/design-system.md) — visual tokens and patterns.
+- [docs/roadmap.md](docs/roadmap.md) — iterations, shipped and planned.
+- [openspec/](openspec/) — behaviour specs and change history ([OpenSpec](https://github.com/Fission-AI/OpenSpec)).
+- [.claude/skills/ux-design/](.claude/skills/ux-design/SKILL.md) — the UX gate every user-facing change passes through.
+
+## Notes
+
+arautils uses a few undocumented macOS functions (to identify windows and to focus a specific window), so it is not sandboxed and cannot be distributed through the Mac App Store. They are isolated in `Sources/AraPlatform/PrivateSymbols.swift` and resolved at run time.
+
+## Acknowledgements
+
+The switcher's behaviour is modelled on [AltTab](https://github.com/lwouis/alt-tab-macos) (GPL-3.0). arautils shares no code with it; its source was studied to learn how macOS behaves. The technique for making a specific window key comes from [yabai](https://github.com/koekeishiya/yabai) (MIT).
+
+## Licence
+
+[MIT](LICENSE)

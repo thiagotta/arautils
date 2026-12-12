@@ -1,0 +1,143 @@
+import CoreGraphics
+
+/// The WindowServer's identifier for a window; stable for the window's lifetime.
+public struct WindowID: Hashable, Sendable, CustomStringConvertible {
+    public let raw: UInt32
+    public init(_ raw: UInt32) { self.raw = raw }
+    public var description: String { "w\(raw)" }
+}
+
+/// What an app reported about one of its windows.
+public struct WindowFacts: Equatable, Sendable {
+    public var id: WindowID
+    public var pid: Int32
+    public var role: String
+    public var subrole: String?
+    public var title: String
+    public var size: CGSize
+    public var isMinimized: Bool
+    public var isFullscreen: Bool
+
+    public init(
+        id: WindowID, pid: Int32, role: String = "AXWindow", subrole: String? = "AXStandardWindow",
+        title: String, size: CGSize = CGSize(width: 800, height: 600),
+        isMinimized: Bool = false, isFullscreen: Bool = false
+    ) {
+        self.id = id
+        self.pid = pid
+        self.role = role
+        self.subrole = subrole
+        self.title = title
+        self.size = size
+        self.isMinimized = isMinimized
+        self.isFullscreen = isFullscreen
+    }
+}
+
+/// What the system reports about a running app.
+public struct AppFacts: Equatable, Sendable {
+    public var pid: Int32
+    public var name: String
+    public var bundleID: String?
+    public var isHidden: Bool
+
+    public init(pid: Int32, name: String, bundleID: String? = nil, isHidden: Bool = false) {
+        self.pid = pid
+        self.name = name
+        self.bundleID = bundleID
+        self.isHidden = isHidden
+    }
+}
+
+/// The answer to "which windows does this app have?". An app that did not answer is not an app
+/// with no windows, and the two must never be confused.
+public enum ScanResult: Equatable, Sendable {
+    case answered([WindowFacts])
+    case noAnswer
+}
+
+/// A window as offered by the switcher.
+public struct WindowSnapshot: Equatable, Identifiable, Sendable {
+    public enum State: Equatable, Sendable { case minimized, hidden, fullscreen }
+
+    public var id: WindowID
+    public var pid: Int32
+    public var appName: String
+    public var title: String
+    public var size: CGSize
+    public var isMinimized: Bool
+    public var isAppHidden: Bool
+    public var isFullscreen: Bool
+
+    public init(
+        id: WindowID, pid: Int32, appName: String, title: String, size: CGSize = CGSize(width: 800, height: 600),
+        isMinimized: Bool = false, isAppHidden: Bool = false, isFullscreen: Bool = false
+    ) {
+        self.id = id
+        self.pid = pid
+        self.appName = appName
+        self.title = title
+        self.size = size
+        self.isMinimized = isMinimized
+        self.isAppHidden = isAppHidden
+        self.isFullscreen = isFullscreen
+    }
+
+    /// The label shown on the tile: the window title, or the app name when there is none.
+    public var displayTitle: String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? appName : trimmed
+    }
+
+    /// The single state shown as a badge, by priority.
+    public var state: State? {
+        if isMinimized { return .minimized }
+        if isAppHidden { return .hidden }
+        if isFullscreen { return .fullscreen }
+        return nil
+    }
+
+    /// Width divided by height, or nil when the size is unknown.
+    public var aspectRatio: CGFloat? {
+        size.width > 0 && size.height > 0 ? size.width / size.height : nil
+    }
+}
+
+/// Decides whether something an app reports as a window is a window a person would switch to.
+public enum WindowAdmission {
+    public static let minimumSize = CGSize(width: 100, height: 50)
+
+    public static func admits(_ facts: WindowFacts) -> Bool {
+        guard facts.role == "AXWindow" else { return false }
+        // Minimised windows can report a collapsed size; their real size is irrelevant here.
+        if !facts.isMinimized,
+           facts.size.width < minimumSize.width || facts.size.height < minimumSize.height {
+            return false
+        }
+        switch facts.subrole {
+        case "AXStandardWindow":
+            return true
+        case "AXDialog":
+            return !facts.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        default:
+            // Floating palettes, system dialogs, sheets-as-windows and unknown surfaces.
+            return false
+        }
+    }
+}
+
+/// The spoken description of the selected tile for assistive technology.
+public enum SelectionAnnouncement {
+    public static func text(for window: WindowSnapshot, position: Int, total: Int) -> String {
+        var parts = [window.appName]
+        if window.displayTitle != window.appName { parts.append(window.displayTitle) }
+        switch window.state {
+        case .minimized: parts.append("Minimized")
+        case .hidden: parts.append("Hidden")
+        case .fullscreen: parts.append("Full screen")
+        case nil: break
+        }
+        parts.append("\(position) of \(total)")
+        return parts.joined(separator: ", ")
+    }
+}

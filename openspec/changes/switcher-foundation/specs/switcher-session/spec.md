@@ -1,0 +1,101 @@
+# Spec Delta
+
+## Purpose
+
+Defines the keyboard interaction of the window switcher: how a switching session is started, how the selection moves, and how the session ends by committing or cancelling.
+
+## ADDED Requirements
+
+### Requirement: Summon with the trigger shortcut
+Pressing ⌥⇥ SHALL start a session with the second window in the catalog order selected when the first one has keyboard focus, and with the first window selected otherwise. ⌥⇧⇥ SHALL start a session with the last window selected. The shortcut keystrokes SHALL NOT reach the frontmost app.
+
+#### Scenario: Forward summon
+- **WHEN** no session is open, the order is A, B, C and the user presses ⌥⇥
+- **THEN** a session starts with B selected
+
+#### Scenario: Backward summon
+- **WHEN** no session is open, the order is A, B, C and the user presses ⌥⇧⇥
+- **THEN** a session starts with C selected
+
+#### Scenario: Focus is not on a listed window
+- **WHEN** the order is A, B, C, keyboard focus is on the desktop or on a window that is not listed, and the user presses ⌥⇥
+- **THEN** a session starts with A selected
+
+#### Scenario: Single window
+- **WHEN** the catalog holds exactly one window and the user presses ⌥⇥
+- **THEN** a session starts with that window selected
+
+### Requirement: The list is fixed for the duration of a session
+The windows offered and their order SHALL NOT change while a session is open, except that a window which closes SHALL be removed with the selection moving to the nearest remaining window.
+
+#### Scenario: Focus changes elsewhere during a session
+- **WHEN** a session is open and another window gains focus in the background
+- **THEN** the order shown does not change
+
+#### Scenario: Selected window closes
+- **WHEN** a session is open with B selected in A, B, C and B closes
+- **THEN** the list becomes A, C with C selected
+
+### Requirement: Cycle while holding
+While the session is open, each ⌥⇥ SHALL move the selection forward by one and each ⌥⇧⇥ backward by one, wrapping at both ends. ⌥→ and ⌥← SHALL do the same, with or without ⇧ held.
+
+#### Scenario: Step forward
+- **WHEN** B is selected in A, B, C and the user presses ⇥ while still holding ⌥
+- **THEN** C is selected
+
+#### Scenario: Wrap forward
+- **WHEN** C is selected in A, B, C and the user presses ⇥ while still holding ⌥
+- **THEN** A is selected
+
+#### Scenario: Step backward with shift
+- **WHEN** B is selected in A, B, C and the user presses ⇧⇥ while still holding ⌥
+- **THEN** A is selected
+
+#### Scenario: Arrow keys
+- **WHEN** B is selected in A, B, C and the user presses → while still holding ⌥
+- **THEN** C is selected
+
+### Requirement: Release commits
+Releasing ⌥ while a session is open SHALL end the session and switch to the selected window, regardless of which app is frontmost and whether ⇧ is still held.
+
+#### Scenario: Commit
+- **WHEN** B is selected and the user releases ⌥
+- **THEN** the session ends and B is focused
+
+#### Scenario: Release goes unnoticed
+- **WHEN** the system fails to report the release of ⌥ while a session is open
+- **THEN** the session still commits within 100 ms of the physical release
+
+### Requirement: Escape cancels
+Pressing Escape while a session is open SHALL end the session without changing the focused window, and the Escape keystroke SHALL NOT reach the frontmost app.
+
+#### Scenario: Cancel
+- **WHEN** B is selected and the user presses Escape while holding ⌥
+- **THEN** the session ends and the previously focused window keeps focus
+- **AND** releasing ⌥ afterwards does nothing
+
+### Requirement: Quick tap switches without showing the panel
+The panel SHALL appear 100 ms after the trigger key press. If ⌥ is released before then, the session SHALL commit without the panel ever appearing.
+
+#### Scenario: Quick tap
+- **WHEN** the order is A, B and the user presses and releases ⌥⇥ within 100 ms
+- **THEN** B is focused and no panel is shown
+
+#### Scenario: Hold
+- **WHEN** the user presses ⌥⇥ and keeps holding ⌥ for longer than 100 ms
+- **THEN** the panel appears showing the current selection
+
+### Requirement: Summoning with nothing to switch to
+When the catalog is empty, summoning SHALL show the panel's empty state while ⌥ is held, and releasing SHALL end the session without changing focus.
+
+#### Scenario: No windows
+- **WHEN** no windows are open and the user presses and holds ⌥⇥
+- **THEN** the panel shows that there are no windows
+- **AND** releasing ⌥ closes it and changes nothing
+
+### Requirement: Session keys exist only during a session
+The shortcuts for Escape and the arrow keys SHALL be captured only while a session is open.
+
+#### Scenario: Outside a session
+- **WHEN** no session is open and the user presses ⌥← in a text editor
+- **THEN** the text editor receives the keystroke

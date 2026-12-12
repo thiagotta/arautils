@@ -1,0 +1,111 @@
+import AppKit
+import AraDesign
+import AraPlatform
+import SwiftUI
+
+/// Explains the permissions arautils needs and shows their live status.
+@MainActor
+final class OnboardingWindowController {
+    private let window: NSWindow
+
+    init(permissions: Permissions) {
+        let host = NSHostingController(rootView: OnboardingView(permissions: permissions))
+        host.sizingOptions = [.preferredContentSize]
+        window = NSWindow(contentViewController: host)
+        window.styleMask = [.titled, .closable]
+        window.title = "arautils"
+        window.isReleasedWhenClosed = false
+        window.center()
+    }
+
+    func show() {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct OnboardingView: View {
+    @ObservedObject var permissions: Permissions
+    @State private var askedSystem = false
+
+    var body: some View {
+        OnboardingContent(accessibilityGranted: permissions.accessibilityGranted) {
+            // The first request makes macOS add arautils to the Accessibility list and offer
+            // to open System Settings; after that, go straight to the pane.
+            if askedSystem {
+                permissions.openAccessibilitySettings()
+            } else {
+                askedSystem = true
+                permissions.requestAccessibility()
+            }
+        }
+    }
+}
+
+/// The onboarding layout as a function of permission state, so it can be rendered in snapshots.
+struct OnboardingContent: View {
+    let accessibilityGranted: Bool
+    let requestAccessibility: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.xl) {
+            HStack(alignment: .center, spacing: Tokens.Space.lg) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                    Text("Set up arautils")
+                        .font(.system(size: 22, weight: .bold))
+                    Text("arautils needs your permission to see and switch between windows.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            PermissionRow(
+                title: "Accessibility",
+                reason: "Lets arautils list your open windows and bring the one you choose to the front.",
+                granted: accessibilityGranted,
+                action: requestAccessibility
+            )
+
+            if accessibilityGranted {
+                Label("You're set. Hold ⌥ and press ⇥ to switch windows.", systemImage: "keyboard")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(Tokens.Space.xl)
+        .frame(width: 480, alignment: .leading)
+    }
+}
+
+private struct PermissionRow: View {
+    let title: String
+    let reason: String
+    let granted: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Tokens.Space.md) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 20))
+                .foregroundStyle(granted ? Color.green : Color.secondary)
+                .accessibilityLabel(granted ? "Allowed" : "Not allowed yet")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(reason)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if granted {
+                Text("Allowed").foregroundStyle(.secondary)
+            } else {
+                Button("Open System Settings", action: action)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(Tokens.Space.md)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Tokens.Radius.tile, style: .continuous))
+    }
+}
