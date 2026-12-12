@@ -32,6 +32,7 @@ Walk these as a user. *Caught* notes record real failures; keep them, they are w
 2. Hover, click a tile, click outside.
 
 ## 6. Living with it
+0. `scripts/run.sh` while an older copy runs. → The old one is gone and the script names this build. *Caught: it said "AraUtils is running" while the old copy stayed, so the user judged old code.*
 1. Rebuild (debug, then release). → No new permission prompts and no keychain dialog. *Caught: both happened.*
 2. Sleep and wake, unlock. → Works on the first try.
 3. Open AraUtils again while it runs. → The setup window answers. *Caught: nothing happened.*
