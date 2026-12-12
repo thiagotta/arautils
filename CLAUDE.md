@@ -13,6 +13,7 @@ Native macOS 26 (Apple Silicon) menu-bar utilities in Swift 6. First utility: an
 ## Rules
 
 - Every behaviour change goes through OpenSpec (`openspec/changes/<name>/`), and every user-visible change through the `ux-design` skill's three gates (`ux.md`, then `ux-review.md` plan and screen reviews).
+- Before archiving a change, or telling the user something works, run the `qa-review` skill (`qa.md`). Only behaviour seen in the real app counts as working; say plainly what was not seen.
 - `*Core` modules are pure: no AppKit, no IPC, fully unit-tested. System access sits behind the protocols in `SwitcherCore/Boundaries.swift`.
 - Private macOS symbols only in `Sources/AraPlatform/PrivateSymbols.swift`, resolved with `dlsym`, always optional.
 - Never block the main thread on Accessibility or capture calls; the summon path does no IPC.

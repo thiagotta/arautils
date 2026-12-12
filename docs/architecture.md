@@ -73,4 +73,4 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 
 ## Specs and workflow
 
-Behaviour is specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec) under `openspec/`. Each change carries `proposal.md`, delta specs, `design.md`, `tasks.md`, plus `ux.md` and `ux-review.md` from the `ux-design` skill's three gates (design, plan review, screen review).
+Behaviour is specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec) under `openspec/`. Each change carries `proposal.md`, delta specs, `design.md`, `tasks.md`, plus `ux.md` and `ux-review.md` from the `ux-design` skill's three gates (design, plan review, screen review), and `qa.md` from the `qa-review` skill, which checks the built app against what the user was promised.

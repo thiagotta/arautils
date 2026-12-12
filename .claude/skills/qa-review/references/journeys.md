@@ -1,0 +1,39 @@
+# Core journeys
+
+Walk these as a user. *Caught* notes record real failures; keep them, they are why the step exists.
+
+## 1. First setup
+1. Open AraUtils with no permissions. → Setup window in front, "Window switching is off", crossed-out menu bar icon.
+2. Click Allow… for Accessibility. → One system prompt, naming **AraUtils**, with nothing covering it. *Caught: the prompt named Claude, because the app had been started from its shell. Caught: System Settings opened on top of the prompt.*
+3. Switch it on. → Check mark and "AraUtils is ready" within two seconds, no restart. *Caught: System Settings showed it on, but the entry belonged to an earlier signature and did not apply.*
+4. Same for Screen Recording. → Check mark within two seconds, then Restart works and pictures appear. *Caught: no check mark ever appeared.*
+5. Read the window as a newcomer. → Every button, colour and word has an obvious reason. *Caught: one button blue, one grey; "Optional" contradicted the need for window pictures.*
+
+## 2. Basic switch
+1. Two windows of different apps. Tap ⌥⇥ quickly. → The other window has focus, nothing flashed. Type a letter: it lands there.
+2. Tap again. → Back to the first.
+3. Hold ⌥, press ⇥ several times, release. → The selected window gets focus, and only that one came forward.
+4. Open, then Escape. → Nothing changed.
+5. Hold ⇥. → Moves on at the keyboard's repeat rate, and stops on release.
+
+## 3. The list is right
+1. Count real windows, then compare. → None missing, none invented. Closed windows that apps keep in memory must not appear.
+2. Open, close, minimise, hide, rename and quit. → The next summon is right.
+3. Order is most recent first, also after clicking windows directly and using ⌘⇥.
+
+## 4. Other desktops and full screen
+1. A window on Desktop 2, summon from Desktop 1. → Listed, in its recency place, labelled "Desktop 2".
+2. Choose it. → The desktop slides and *that* window has focus, also when its app has another window here.
+3. The same with a full-screen window, and back.
+4. Two displays. → Labels match Mission Control.
+
+## 5. Pointer
+1. Open over a resting pointer. → The selection does not jump.
+2. Hover, click a tile, click outside.
+
+## 6. Living with it
+1. Rebuild (debug, then release). → No new permission prompts and no keychain dialog. *Caught: both happened.*
+2. Sleep and wake, unlock. → Works on the first try.
+3. Open AraUtils again while it runs. → The setup window answers. *Caught: nothing happened.*
+4. Revoke Accessibility while running. → The icon is crossed out and ⌥⇥ goes back to other apps.
+5. Quit. → No process or shortcut left behind.

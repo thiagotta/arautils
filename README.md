@@ -47,6 +47,7 @@ log stream --level debug --predicate 'subsystem == "app.arautils"'
 - [docs/roadmap.md](docs/roadmap.md) — iterations, shipped and planned.
 - [openspec/](openspec/) — behaviour specs and change history ([OpenSpec](https://github.com/Fission-AI/OpenSpec)).
 - [.claude/skills/ux-design/](.claude/skills/ux-design/SKILL.md) — the UX gate every user-facing change passes through.
+- [.claude/skills/qa-review/](.claude/skills/qa-review/SKILL.md) — the QA review, from a user's side, before a change is called done.
 
 ## Notes
 

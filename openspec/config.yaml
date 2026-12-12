@@ -6,7 +6,8 @@ context: |
   Architecture rules are in docs/architecture.md: pure *Core modules, system access behind protocols,
   private APIs only inside AraPlatform, no blocking IPC on the main thread.
   Every change with a user-visible surface goes through the ux-design skill's three gates and carries
-  ux.md and ux-review.md next to the OpenSpec artifacts.
+  ux.md and ux-review.md next to the OpenSpec artifacts. Every change with a user-visible effect
+  ends with the qa-review skill and carries qa.md before it is archived.
 
 rules:
   proposal:
@@ -17,4 +18,5 @@ rules:
     - Record which decisions were informed by AltTab's behaviour without copying its GPL code
   tasks:
     - Every task group that adds a surface includes its snapshot fixtures
+    - The last group is the qa-review skill's review, recorded in qa.md
     - Mark tasks that can only be verified in a running, permitted app as live checks
