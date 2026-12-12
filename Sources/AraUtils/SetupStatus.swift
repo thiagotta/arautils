@@ -6,6 +6,10 @@ import Combine
 @MainActor
 final class SetupStatus: ObservableObject {
     @Published var isSwitcherRunning = false
+    /// The app in front, if the user turned the shortcuts off in it.
+    @Published var exceptedApp: String?
+    /// Optional shortcuts macOS did not give us, as shown to the user.
+    @Published var unavailableShortcuts: [String] = []
     /// The name of another running switcher that uses ⌥⇥ by default.
     @Published private(set) var otherSwitcher: String?
 

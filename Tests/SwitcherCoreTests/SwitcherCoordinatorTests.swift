@@ -6,6 +6,7 @@ import Testing
 @MainActor private final class FakeCatalog: CatalogProviding {
     var orderedWindows: [WindowSnapshot] = []
     var focusedWindow: WindowID?
+    var frontmostApp: Int32?
     var refreshRequests = 0
     func requestRefresh() { refreshRequests += 1 }
 }
@@ -72,7 +73,11 @@ import Testing
     var isHoldDown = true
     var began = 0
     var ended = 0
-    func sessionDidBegin() { began += 1 }
+    var scope: SwitcherScope?
+    func sessionDidBegin(_ scope: SwitcherScope) {
+        began += 1
+        self.scope = scope
+    }
     func sessionDidEnd() { ended += 1 }
 }
 
@@ -119,7 +124,17 @@ import Testing
     var pendingCount: Int { jobs.filter { !$0.cancelled }.count }
 }
 
+@MainActor private final class FakeScreens: ScreenLocating {
+    var here: Set<WindowID>?
+    var asked = 0
+    func windowsOnActiveScreen(among windows: [WindowID]) -> Set<WindowID>? {
+        asked += 1
+        return here
+    }
+}
+
 @MainActor private struct Harness {
+    let screens = FakeScreens()
     let catalog = FakeCatalog()
     let presenter = FakePresenter()
     let focuser = FakeFocuser()
@@ -135,7 +150,7 @@ import Testing
         catalog.focusedWindow = focused.map(WindowID.init)
         coordinator = SwitcherCoordinator(
             catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actions
+            thumbnails: thumbnails, actions: actions, screens: screens
         )
     }
 
@@ -398,6 +413,40 @@ import Testing
     }
 
     // MARK: Settings
+
+    @Test func theActiveAppsShortcutOffersItsWindowsOnly() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.catalog.orderedWindows[1].pid = 2
+        h.catalog.orderedWindows[1].bundleID = "b"
+        h.catalog.frontmostApp = 1
+        h.coordinator.trigger(.forward, scope: .activeApp)
+        h.scheduler.advance(by: 0.1)
+        #expect(h.presenter.log.last == "present [1, 3, 4] sel=1")
+        #expect(h.input.scope == .activeApp)
+        // The other shortcuts change nothing while it is open.
+        h.coordinator.trigger(.forward, scope: .allWindows)
+        #expect(h.presenter.log.last == "present [1, 3, 4] sel=1")
+        h.coordinator.trigger(.forward, scope: .activeApp)
+        #expect(h.presenter.log.last == "select 2")
+        h.release()
+        #expect(h.focuser.focused == [4])
+        h.show()
+        #expect(h.presenter.log.last == "present [1, 2, 3, 4] sel=1" && h.input.scope == .allWindows)
+        #expect(h.screens.asked == 0, "positions are asked for only when they matter")
+    }
+
+    @Test func theScreensShortcutOffersWhatIsOnThatScreen() {
+        let h = Harness(windows: [1, 2, 3, 4])
+        h.screens.here = [WindowID(1), WindowID(4)]
+        h.coordinator.trigger(.forward, scope: .screen)
+        h.scheduler.advance(by: 0.1)
+        #expect(h.presenter.log.last == "present [1, 4] sel=1")
+        h.release()
+        h.screens.here = nil
+        h.coordinator.trigger(.forward, scope: .screen)
+        h.scheduler.advance(by: 0.1)
+        #expect(h.presenter.log.last == "present [1, 2, 3, 4] sel=1", "not known means all")
+    }
 
     @Test func leftOutWindowsAreNotOfferedButOnesMinimisedInTheSessionStay() {
         let h = Harness(windows: [1, 2, 3, 4])

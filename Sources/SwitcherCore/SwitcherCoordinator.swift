@@ -33,11 +33,14 @@ public final class SwitcherCoordinator {
     private let scheduler: Scheduling
     private let thumbnails: ThumbnailProviding?
     private let actions: WindowActing?
+    private let screens: ScreenLocating?
     /// Changes apply from the next session on.
     public var configuration: Configuration
 
     private var machine = SwitcherMachine()
     private var items: [WindowSnapshot] = []
+    /// What the open session is about.
+    private var scope = SwitcherScope.allWindows
     private var focusedAtStart: WindowID?
     private var pressedAt: TimeInterval = 0
     private var showTimer: Cancellable?
@@ -67,7 +70,7 @@ public final class SwitcherCoordinator {
     public init(
         catalog: CatalogProviding, presenter: SwitcherPresenting, focuser: WindowFocusing,
         input: SessionInput, scheduler: Scheduling, thumbnails: ThumbnailProviding? = nil,
-        actions: WindowActing? = nil, configuration: Configuration = Configuration()
+        actions: WindowActing? = nil, screens: ScreenLocating? = nil, configuration: Configuration = Configuration()
     ) {
         self.catalog = catalog
         self.presenter = presenter
@@ -76,6 +79,7 @@ public final class SwitcherCoordinator {
         self.scheduler = scheduler
         self.thumbnails = thumbnails
         self.actions = actions
+        self.screens = screens
         self.configuration = configuration
     }
 
@@ -83,12 +87,17 @@ public final class SwitcherCoordinator {
 
     // MARK: Inputs
 
-    /// The trigger shortcut was pressed. `pressedAt` is the key press time on `Scheduling.now`'s clock.
-    public func trigger(_ direction: SwitcherMachine.Direction, pressedAt: TimeInterval? = nil) {
+    /// A trigger shortcut was pressed. `pressedAt` is the key press time on `Scheduling.now`'s clock.
+    /// While a session is open, the shortcuts of other scopes do nothing.
+    public func trigger(
+        _ direction: SwitcherMachine.Direction, scope: SwitcherScope = .allWindows, pressedAt: TimeInterval? = nil
+    ) {
+        guard !machine.isOpen || scope == self.scope else { return checkHold() }
         let span = PerfSpan("switcher.trigger")
         settledAt = 0
         if !machine.isOpen {
-            items = catalog.orderedWindows.filter(configuration.filter.admits)
+            self.scope = scope
+            items = windows(for: scope)
             focusedAtStart = catalog.focusedWindow
             self.pressedAt = min(pressedAt ?? scheduler.now, scheduler.now)
             catalog.requestRefresh()
@@ -110,6 +119,20 @@ public final class SwitcherCoordinator {
         span.end()
         // A release that happened before this handler ran would otherwise be lost.
         checkHold()
+    }
+
+    private func windows(for scope: SwitcherScope) -> [WindowSnapshot] {
+        let admitted = catalog.orderedWindows.filter { configuration.filter.admits($0, for: scope) }
+        switch scope {
+        case .allWindows:
+            return admitted
+        case .activeApp:
+            let app = catalog.frontmostApp
+            return admitted.filter { $0.pid == app }
+        case .screen:
+            guard let here = screens?.windowsOnActiveScreen(among: admitted.map(\.id)) else { return admitted }
+            return admitted.filter { here.contains($0.id) }
+        }
     }
 
     /// ⇧ was pressed: step back at once, unless it belongs to a ⇧⇥ that was already counted.
@@ -221,7 +244,7 @@ public final class SwitcherCoordinator {
         switch effect {
         case .beginSession:
             sessionNumber += 1
-            input.sessionDidBegin()
+            input.sessionDidBegin(scope)
             let remaining = max(0, configuration.showDelay - (scheduler.now - pressedAt))
             showTimer = scheduler.after(remaining) { [weak self] in self?.run(.showDelayElapsed) }
             pollTimer = scheduler.every(configuration.holdPollInterval) { [weak self] in self?.checkHold() }

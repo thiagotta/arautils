@@ -17,6 +17,9 @@ let package = Package(
         .target(name: "SwitcherPlatform", dependencies: ["SwitcherCore", "AraPlatform", "AraCore"]),
         .target(name: "SwitcherUI", dependencies: ["SwitcherCore", "AraDesign", "AraCore"]),
 
+        // Gives macOS its shortcuts back if AraUtils ends without doing so
+        .executableTarget(name: "arautils-guard", dependencies: ["AraCore", "AraPlatform"], path: "Sources/ShortcutGuard"),
+
         .executableTarget(
             name: "AraUtils",
             dependencies: ["AraCore", "AraDesign", "AraPlatform", "SwitcherCore", "SwitcherPlatform", "SwitcherUI"]
@@ -24,7 +27,7 @@ let package = Package(
 
         .testTarget(name: "AraCoreTests", dependencies: ["AraCore"]),
         .testTarget(name: "SwitcherCoreTests", dependencies: ["SwitcherCore", "AraCore"]),
-        .testTarget(name: "AraUtilsTests", dependencies: ["AraUtils", "SwitcherCore", "AraCore"]),
+        .testTarget(name: "AraUtilsTests", dependencies: ["AraUtils", "SwitcherCore", "AraPlatform", "AraCore"]),
         .testTarget(name: "SwitcherUITests", dependencies: ["SwitcherUI", "SwitcherCore"]),
     ],
     swiftLanguageModes: [.v6]

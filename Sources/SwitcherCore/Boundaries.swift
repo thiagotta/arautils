@@ -58,8 +58,9 @@ public protocol WindowActing: AnyObject {
 /// physical state of the hold modifier.
 @MainActor
 public protocol SessionInput: AnyObject {
-    /// Start capturing session keys (Escape, arrows).
-    func sessionDidBegin()
+    /// Start capturing session keys (Escape, arrows). From now on the keys to hold are those of
+    /// this scope's shortcut.
+    func sessionDidBegin(_ scope: SwitcherScope)
     /// Stop capturing session keys.
     func sessionDidEnd()
     /// Whether the hold modifier is physically down right now.
@@ -71,8 +72,18 @@ public protocol SessionInput: AnyObject {
 public protocol CatalogProviding: AnyObject {
     var orderedWindows: [WindowSnapshot] { get }
     var focusedWindow: WindowID? { get }
+    /// The process of the app in front.
+    var frontmostApp: Int32? { get }
     /// A cheap, non-blocking nudge to re-verify the catalog; called on every summon.
     func requestRefresh()
+}
+
+/// Knows which screen windows are on.
+@MainActor
+public protocol ScreenLocating: AnyObject {
+    /// Those of `windows` that are on the screen in use, or nil when that is not known or there is
+    /// only one screen.
+    func windowsOnActiveScreen(among windows: [WindowID]) -> Set<WindowID>?
 }
 
 /// A scheduled action that can be cancelled.

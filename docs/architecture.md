@@ -29,11 +29,12 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 |---|---|---|
 | `AraCore` | `KeyCombo`, `Modifiers`, `Log`, `Debouncer` | unit tests |
 | `AraDesign` | `Tokens` (spacing, radii, type, motion), glass container view | snapshots |
-| `AraPlatform` | `HotkeyCenter` (Carbon), `ModifierWatcher` (event tap + polling), `KeyboardLayout`, `KeyNames`, `SystemShortcuts`, `Permissions`, `PrivateSymbols` | manual + live |
-| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `WindowFilter`, `ShortcutRules`, `TileLayout`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, boundary protocols | unit tests (the bulk of the suite) |
-| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache` | live |
+| `AraPlatform` | `HotkeyCenter` (Carbon), `ModifierWatcher` (event tap + polling), `KeyboardLayout`, `KeyNames`, `SystemShortcuts`, `ShortcutTakeover`, `GuardProcess`, `Permissions`, `PrivateSymbols` | unit tests for the takeover; otherwise live |
+| `arautils-guard` | A helper in the bundle that gives shortcuts of macOS back when AraUtils ends in any way | live check |
+| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, boundary protocols | unit tests (the bulk of the suite) |
+| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache` | live |
 | `SwitcherUI` | `SwitcherPanelController`, `TileView`, fixtures | snapshot gallery |
-| `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SettingsStore`, `SettingsWindow`, `ShortcutRecorder`, `SnapshotRunner` | launch + snapshots |
+| `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SettingsStore`, `SettingsWindow`, `ShortcutRecorder`, `ShortcutControl`, `SnapshotRunner` | unit tests for recording and shortcut control; launch + snapshots |
 
 ## Switcher data flow
 
@@ -50,12 +51,18 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
  SpaceService ─┘ (WindowServer census)
 ```
 
-- `WindowCatalog` is a value type mutated only on the main actor by events from `AXWindowSource`. Summoning the switcher reads it; no IPC happens on that path.
+- `WindowCatalog` is a value type mutated only on the main actor by events from `AXWindowSource`. Summoning the switcher reads it; no app is asked anything on that path. The one exception is the shortcut for this screen, which with several displays asks the WindowServer where windows are (about 0.5 ms).
 - Apps list only their windows on the Spaces that are showing. `SpaceService` takes a census of all windows from the WindowServer, and the pure `WindowReconciler` decides which other windows to look up and which are merely closed windows still in memory. Without the private symbols behind it, the switcher lists the current Space only.
 - `SwitcherMachine` maps inputs (`trigger`, `holdReleased`, `move`, `cancel`, `showDelayElapsed`, …) to effects (`present`, `select`, `commit`, `dismiss`, …). It knows nothing about windows beyond a count.
 - Settings are a pure value (`SwitcherSettings`) that `SettingsStore` saves and publishes. The catalog always holds every window; the filter applies when a session opens.
 - Window actions are requests: `WindowOperator` reports only whether the app accepted, and tiles change when the catalog sees what happened. After an action the machine is disarmed, so releasing the modifier does not bring a window straight back.
 - `SwitcherCoordinator` owns a machine, takes a snapshot of the catalog when a session opens, and executes effects against the injected protocols.
+
+## Shortcuts of macOS
+
+macOS keeps ⌘⇥ for itself unless it is switched off, and it then stays off after the app that did it has ended. `ShortcutTakeover` therefore writes a mark to the preferences and tells `arautils-guard` before it switches anything off. The guard waits on a pipe that closes when AraUtils ends, even by force, and then switches the shortcuts on again. The mark covers the case that both are gone: the next launch cleans up. Nothing is taken over without a working guard.
+
+`ShortcutControl` lets go of all shortcuts while one is being recorded and while an app is in front in which the user turned them off.
 
 ## Concurrency
 

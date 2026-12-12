@@ -63,6 +63,7 @@ public final class AXWindowSource: CatalogProviding {
 
     public var orderedWindows: [WindowSnapshot] { catalog.ordered }
     public var focusedWindow: WindowID? { catalog.focusedWindow }
+    public var frontmostApp: Int32? { frontmostPID }
 
     public func requestRefresh() {
         let now = ProcessInfo.processInfo.systemUptime

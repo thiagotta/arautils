@@ -14,7 +14,11 @@ import Testing
 
     @Test func everyChoiceSurvivesStoring() {
         var settings = SwitcherSettings()
-        settings.shortcut = KeyCombo(keyCode: 50, modifiers: [.control, .option])
+        settings.setShortcut(KeyCombo(keyCode: 50, modifiers: [.control, .option]), for: .allWindows)
+        settings.setShortcut(KeyCombo(keyCode: 48, modifiers: .command), for: .activeApp)
+        settings.exceptions = [
+            AppException(bundleID: "a.b", name: "A"), AppException(bundleID: "c.d", name: "C", treatment: .turnsShortcutsOff),
+        ]
         settings.filter.showsMinimized = false
         settings.filter.showsHiddenApps = false
         settings.filter.showsOtherDesktops = false
@@ -30,7 +34,7 @@ import Testing
         #expect(read([code: 48]) == SwitcherSettings())
         #expect(read([code: -1, modifiers: 2]) == SwitcherSettings())
         #expect(read([code: 48, modifiers: 999]) == SwitcherSettings())
-        #expect(read([code: 48, modifiers: 1]) == SwitcherSettings(), "⌘⇥ never reaches AraUtils")
+        #expect(read(["switcher.exceptions": [["app": ""], ["app": "a", "treatment": "x"], 3]]).exceptions.isEmpty)
         #expect(read([code: 9999, modifiers: 2]) == SwitcherSettings(), "no such key")
         #expect(read([code: 48, modifiers: 18]) == SwitcherSettings(), "no such modifier")
         #expect(read(["switcher.size": "huge", "switcher.showDelay": 60.0, "switcher.shows.minimized": "x"]) == SwitcherSettings())
@@ -56,7 +60,48 @@ import Testing
         #expect(problem(8, [.command, .option]) == nil)
         #expect(problem(8, .option) == nil)
         #expect(problem(49, .option) == nil)
-        #expect(problem(48, .command) == .usedByMacOS(KeyCombo(keyCode: 48, modifiers: .command)))
+        #expect(problem(48, .command) == nil, "unless it is among the ones macOS cannot give up")
+    }
+
+    @Test func shortcutsForFewerWindowsAreOptionalAndNeverDoubled() {
+        var settings = SwitcherSettings()
+        let grave = KeyCombo(keyCode: 50, modifiers: .option)
+        #expect(settings.shortcuts == [.allWindows: SwitcherSettings.defaultShortcut])
+        settings.setShortcut(grave, for: .screen)
+        #expect(ShortcutRules.problem(with: grave, for: .activeApp, others: settings.shortcuts) == .usedFor(.screen))
+        #expect(ShortcutRules.problem(with: grave, for: .screen, others: settings.shortcuts) == nil)
+        var stored = settings.stored
+        stored["switcher.shortcut.activeApp.keyCode"] = 50
+        stored["switcher.shortcut.activeApp.modifiers"] = 2
+        #expect(read(stored).shortcuts[.screen] == nil, "the first one keeps it")
+        settings.setShortcut(nil, for: .screen)
+        settings.setShortcut(nil, for: .allWindows)
+        #expect(settings == SwitcherSettings() && read(settings.stored) == settings)
+    }
+
+    @Test func exceptedAppsAreLeftOutUnlessAskedFor() {
+        var settings = SwitcherSettings()
+        settings.exceptions = [
+            AppException(bundleID: "a", name: "A"), AppException(bundleID: "b", name: "B", treatment: .turnsShortcutsOff),
+        ]
+        let filter = settings.effectiveFilter
+        func window(_ app: String?) -> WindowSnapshot { WindowSnapshot(id: WindowID(1), pid: 1, appName: "", title: "", bundleID: app) }
+        #expect(!filter.admits(window("a")) && !filter.admits(window("a"), for: .screen))
+        #expect(filter.admits(window("a"), for: .activeApp))
+        #expect(filter.admits(window("b")) && filter.admits(window(nil)))
+    }
+
+    @Test func aWindowBelongsToTheScreenWithMostOfIt() {
+        let screens = [CGRect(x: 0, y: 0, width: 1000, height: 800), CGRect(x: 1000, y: -200, width: 1600, height: 1000)]
+        func screen(_ x: CGFloat, _ y: CGFloat) -> Int? {
+            ScreenGeometry.screen(holding: CGRect(x: x, y: y, width: 400, height: 300), among: screens)
+        }
+        #expect(screen(100, 100) == 0)
+        #expect(screen(700, 100) == 0)
+        #expect(screen(900, 100) == 1)
+        #expect(screen(3000, 100) == 1, "outside both, the nearest")
+        #expect(screen(-900, 100) == 0)
+        #expect(ScreenGeometry.screen(holding: .zero, among: []) == nil)
     }
 
     @Test func keysInsideTheSwitcherThatMacOSMayKeep() {

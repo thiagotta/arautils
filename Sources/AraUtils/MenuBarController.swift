@@ -69,14 +69,21 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         permissions.refresh()
         menu.removeAllItems()
 
+        var lines: [String] = []
         if !status.isSwitcherRunning {
-            let reason = permissions.accessibilityGranted
-                ? "Switcher is off: \(settings.switcher.shortcut.display) is not available" : "Switcher is off until Accessibility is allowed"
-            let line = NSMenuItem(title: reason, action: nil, keyEquivalent: "")
-            line.isEnabled = false
-            menu.addItem(line)
-            menu.addItem(.separator())
+            lines = [permissions.accessibilityGranted
+                ? "Switcher is off: \(settings.switcher.shortcut.display) is not available" : "Switcher is off until Accessibility is allowed"]
+        } else if let app = status.exceptedApp {
+            lines = ["Shortcuts are off in \(app)"]
+        } else {
+            lines = status.unavailableShortcuts.map { "\($0) is not available" }
         }
+        for line in lines {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        if !lines.isEmpty { menu.addItem(.separator()) }
 
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Permissions…", #selector(openPermissions)))

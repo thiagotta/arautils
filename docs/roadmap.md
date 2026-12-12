@@ -11,8 +11,9 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates an
 | 3 | `switcher-spaces` | Windows on other Spaces and in full screen (WindowServer census), desktop label, cross-Space focus repair, resync on Space change, wake and unlock | Done; switching to another Space seen live, wake and several displays not yet |
 | 4 | `switcher-actions` | Close, minimise, full screen, quit and hide from the switcher (W / M / F / Q / H), hover controls, middle-click close | Done; confirmed in use |
 | 4a | `switcher-shift-back` | ⇧ steps back on its own while the windows are showing | Done; confirmed in use |
-| 5 | `settings` | Settings window with a tab per utility: shortcut recorder, show delay, which windows to list (minimised, hidden apps, other desktops), size, start at login, hide menu bar icon | Built; live checks pending |
-| 6 | `switcher-shortcuts` | Multiple shortcuts with their own filters (only the current screen, only the active app; for example ⌥` for the current app's windows), per-app exceptions, optional ⌘⇥ takeover with safe restore | Planned |
+| 5 | `settings` | Settings window with a tab per utility: shortcut recorder, show delay, which windows to list (minimised, hidden apps, other desktops), size, start at login, hide menu bar icon | Done; confirmed in use |
+| 6 | `switcher-shortcuts` | Multiple shortcuts with their own filters (only the current screen, only the active app; for example ⌥` for the current app's windows), per-app exceptions, optional ⌘⇥ takeover with safe restore | Built; live checks pending |
+| 6a | `switcher-tile-icon` | Larger app icon over the corner of each picture | Built; live checks pending |
 | 7 | `switcher-search` | Type to filter with ranked matches and highlighting | Planned |
 | 8 | `switcher-polish` | Windowless apps, tab groups, Dock badges, drag a file onto a tile, selected-window preview, trackpad gesture trigger | Planned |
 

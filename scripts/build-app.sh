@@ -28,18 +28,22 @@ if [[ "$identity" != "-" ]] && ! security find-identity -p codesigning | grep -q
 fi
 
 swift build -c "$configuration" --arch arm64
-binary="$(swift build -c "$configuration" --arch arm64 --show-bin-path)/AraUtils"
+products="$(swift build -c "$configuration" --arch arm64 --show-bin-path)"
 
 rm -rf build/.staging
 trap 'rm -rf build/.staging' EXIT
-mkdir -p "$staged/Contents/MacOS" "$staged/Contents/Resources"
-cp "$binary" "$staged/Contents/MacOS/AraUtils"
+mkdir -p "$staged/Contents/MacOS" "$staged/Contents/Helpers" "$staged/Contents/Resources"
+cp "$products/AraUtils" "$staged/Contents/MacOS/AraUtils"
+cp "$products/arautils-guard" "$staged/Contents/Helpers/arautils-guard"
 cp Resources/Info.plist "$staged/Contents/Info.plist"
 cp Resources/AppIcon.icns "$staged/Contents/Resources/AppIcon.icns"
 
 # codesign waits for a keychain dialog when it may not use the key freely; do not wait forever.
-if ! perl -e 'alarm shift; exec @ARGV' "${ARAUTILS_SIGN_TIMEOUT:-120}" \
-    codesign --force --sign "$identity" --identifier "$bundle_id" "$staged"; then
+sign() {
+    perl -e 'alarm shift; exec @ARGV' "${ARAUTILS_SIGN_TIMEOUT:-120}" codesign --force --sign "$identity" --identifier "$1" "$2"
+}
+# Inside out: the app's signature covers the helper's.
+if ! sign "$bundle_id.guard" "$staged/Contents/Helpers/arautils-guard" || ! sign "$bundle_id" "$staged"; then
     echo "error: signing with \"$identity\" failed or timed out; $app was left as it was." >&2
     echo "       If macOS keeps asking for your password, run scripts/make-signing-identity.sh again." >&2
     exit 1

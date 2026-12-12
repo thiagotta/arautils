@@ -28,5 +28,11 @@ for _ in {1..50}; do [[ -s "$work/pid" ]] && break; sleep 0.1; done
 
 # Through Launch Services, so that AraUtils' own permissions apply.
 open -g -n -W --stdout "$PWD/$work/output.txt" --stderr "$PWD/$work/output.txt" build/AraUtils.app --args --live-check
-cat "$work/output.txt"
+guard="$(sed -n 's/^guard //p' "$work/output.txt")"
+if [[ -n "$guard" ]]; then
+    for _ in {1..20}; do kill -0 "$guard" 2>/dev/null || break; sleep 0.05; done
+    if kill -0 "$guard" 2>/dev/null; then result="✗"; else result="✓"; fi
+    echo "  $result The guard ends once AraUtils has ended" >> "$work/output.txt"
+fi
+grep -v "^guard " "$work/output.txt"
 ! grep -q "✗" "$work/output.txt"

@@ -12,17 +12,30 @@ public struct SwitcherSettings: Equatable, Sendable {
     public static let defaultShortcut = KeyCombo(keyCode: KeyCode.tab, modifiers: .option)
     public static let showDelays: [TimeInterval] = [0, 0.1, 0.2, 0.3]
 
-    /// The modifiers are held; the key is tapped to step through the windows.
-    public var shortcut = SwitcherSettings.defaultShortcut
+    /// For each, the modifiers are held and the key is tapped to step through the windows. There is
+    /// always one for all windows; the others are optional.
+    public private(set) var shortcuts: [SwitcherScope: KeyCombo] = [.allWindows: SwitcherSettings.defaultShortcut]
+    /// The one for all windows.
+    public var shortcut: KeyCombo { shortcuts[.allWindows] ?? Self.defaultShortcut }
     public var filter = WindowFilter()
+    /// In the order they were added, one per app.
+    public var exceptions: [AppException] = []
     public var size = Size.medium
     public var showDelay: TimeInterval = 0.1
 
     public init() {}
 
+    /// Without a shortcut, the one for all windows goes back to the default.
+    public mutating func setShortcut(_ shortcut: KeyCombo?, for scope: SwitcherScope) {
+        shortcuts[scope] = shortcut ?? (scope == .allWindows ? Self.defaultShortcut : nil)
+    }
+
     private enum Key {
-        static let keyCode = "switcher.shortcut.keyCode"
-        static let modifiers = "switcher.shortcut.modifiers"
+        static func shortcut(_ scope: SwitcherScope) -> (keyCode: String, modifiers: String) {
+            let prefix = scope == .allWindows ? "switcher.shortcut" : "switcher.shortcut.\(scope.rawValue)"
+            return (prefix + ".keyCode", prefix + ".modifiers")
+        }
+        static let exceptions = "switcher.exceptions"
         static let minimized = "switcher.shows.minimized"
         static let hidden = "switcher.shows.hiddenApps"
         static let otherDesktops = "switcher.shows.otherDesktops"
@@ -31,10 +44,18 @@ public struct SwitcherSettings: Equatable, Sendable {
     }
 
     public init(reading value: (String) -> Any?) {
-        if let keyCode = value(Key.keyCode) as? Int, let modifiers = value(Key.modifiers) as? Int,
-           let code = UInt32(exactly: keyCode), code < 128, let raw = UInt8(exactly: modifiers), raw < 16 {
+        for scope in SwitcherScope.allCases {
+            let key = Key.shortcut(scope)
+            guard let keyCode = value(key.keyCode) as? Int, let modifiers = value(key.modifiers) as? Int,
+                  let code = UInt32(exactly: keyCode), code < 128, let raw = UInt8(exactly: modifiers), raw < 16
+            else { continue }
             let combo = KeyCombo(keyCode: code, modifiers: Modifiers(rawValue: raw))
-            if ShortcutRules.problem(with: combo) == nil { shortcut = combo }
+            if ShortcutRules.problem(with: combo, for: scope, others: shortcuts) == nil { shortcuts[scope] = combo }
+        }
+        for entry in value(Key.exceptions) as? [[String: String]] ?? [] {
+            guard let exception = AppException(stored: entry),
+                  !exceptions.contains(where: { $0.bundleID == exception.bundleID }) else { continue }
+            exceptions.append(exception)
         }
         filter.showsMinimized = value(Key.minimized) as? Bool ?? filter.showsMinimized
         filter.showsHiddenApps = value(Key.hidden) as? Bool ?? filter.showsHiddenApps
@@ -46,11 +67,28 @@ public struct SwitcherSettings: Equatable, Sendable {
     }
 
     public var stored: [String: Any] {
-        [
-            Key.keyCode: Int(shortcut.keyCode), Key.modifiers: Int(shortcut.modifiers.rawValue),
-            Key.minimized: filter.showsMinimized, Key.hidden: filter.showsHiddenApps,
+        var values: [String: Any] = [
+            Key.exceptions: exceptions.map(\.stored), Key.minimized: filter.showsMinimized, Key.hidden: filter.showsHiddenApps,
             Key.otherDesktops: filter.showsOtherDesktops, Key.size: size.rawValue, Key.showDelay: showDelay,
         ]
+        for scope in SwitcherScope.allCases {
+            let key = Key.shortcut(scope), shortcut = shortcuts[scope]
+            // -1 is no key, which reads back as no shortcut.
+            values[key.keyCode] = shortcut.map { Int($0.keyCode) } ?? -1
+            values[key.modifiers] = Int(shortcut?.modifiers.rawValue ?? 0)
+        }
+        return values
+    }
+
+    /// What the switcher leaves out, including the windows of excepted apps.
+    public var effectiveFilter: WindowFilter {
+        var filter = self.filter
+        filter.leftOutApps = apps(treated: .hidesWindows)
+        return filter
+    }
+
+    public func apps(treated treatment: AppException.Treatment) -> Set<String> {
+        Set(exceptions.filter { $0.treatment == treatment }.map(\.bundleID))
     }
 }
 
@@ -60,10 +98,14 @@ public struct WindowFilter: Equatable, Sendable {
     public var showsHiddenApps = true
     /// Windows on desktops that are not showing, and full-screen windows.
     public var showsOtherDesktops = true
+    /// Bundle identifiers of apps whose windows are not listed.
+    public var leftOutApps: Set<String> = []
 
     public init() {}
 
-    public func admits(_ window: WindowSnapshot) -> Bool {
+    public func admits(_ window: WindowSnapshot, for scope: SwitcherScope = .allWindows) -> Bool {
+        // Asking for the windows of the active app means that app, whichever it is.
+        if scope != .activeApp, let app = window.bundleID, leftOutApps.contains(app) { return false }
         if window.isAppHidden, !showsHiddenApps { return false }
         // A minimised window comes back on the current desktop, wherever it was before.
         if window.isMinimized { return showsMinimized }
@@ -80,6 +122,8 @@ public enum ShortcutRules {
         case includesShift
         /// The key does something else while the switcher is open.
         case usedInSwitcher
+        /// Another of the switcher's shortcuts.
+        case usedFor(SwitcherScope)
         /// macOS uses this combination, or the same one with ⇧, which steps backwards.
         case usedByMacOS(KeyCombo)
         /// ⌘ and a letter, such as ⌘C: nearly every app needs these.
@@ -93,15 +137,16 @@ public enum ShortcutRules {
     /// - Parameters:
     ///   - actionKeys: the keys that act on windows, in the current keyboard layout.
     ///   - letterKeys: the keys that type letters, in the current keyboard layout.
-    ///   - system: the shortcuts macOS uses itself.
+    ///   - system: the shortcuts macOS uses itself and cannot give up.
+    ///   - scope: what the shortcut is for.
+    ///   - others: all shortcuts in use; the one for `scope` is about to be replaced.
     public static func problem(
-        with combo: KeyCombo, actionKeys: Set<UInt32> = [], letterKeys: Set<UInt32> = [], system: Set<KeyCombo> = []
+        with combo: KeyCombo, for scope: SwitcherScope = .allWindows, others: [SwitcherScope: KeyCombo] = [:], actionKeys: Set<UInt32> = [], letterKeys: Set<UInt32> = [], system: Set<KeyCombo> = []
     ) -> Problem? {
         if combo.modifiers.isDisjoint(with: [.command, .option, .control]) { return .needsModifier }
         if combo.modifiers.contains(.shift) { return .includesShift }
         if navigationKeys.contains(combo.keyCode) || actionKeys.contains(combo.keyCode) { return .usedInSwitcher }
-        // Known for certain, whatever the system's list says.
-        if combo == KeyCombo(keyCode: KeyCode.tab, modifiers: .command) { return .usedByMacOS(combo) }
+        if let other = SwitcherScope.allCases.first(where: { $0 != scope && others[$0] == combo }) { return .usedFor(other) }
         if let used = [combo, combo.adding(.shift)].first(where: system.contains) { return .usedByMacOS(used) }
         if combo.modifiers == .command, letterKeys.contains(combo.keyCode) { return .everyday }
         return nil

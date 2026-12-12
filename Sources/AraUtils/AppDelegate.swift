@@ -2,6 +2,7 @@ import AppKit
 import AraCore
 import AraPlatform
 import Combine
+import SwitcherCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showSettings: { [weak self] in self?.showSettings() },
             showPermissions: { [weak self] in self?.showOnboarding() }
         )
+        switcher.recoverShortcuts()
         connectSettings()
         permissions.startMonitoring()
         // Emits the current value immediately, then every change.
@@ -38,10 +40,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !switcher.isRunning || CommandLine.arguments.contains(LaunchIdentity.showSetupFlag) {
             showOnboarding()
-        } else if recorder.conflict(of: settings.switcher.shortcut) != nil || (!settings.showsMenuBarIcon && !openedAtLogin()) {
+        } else if hasConflict || (!settings.showsMenuBarIcon && !openedAtLogin()) {
             // Either the shortcut may no longer work, or nothing else would show that AraUtils opened.
             showSettings()
         }
+    }
+
+    /// Whether a shortcut may not work, which only the settings window explains.
+    private var hasConflict: Bool {
+        !switcher.unavailable.isEmpty || settings.switcher.shortcuts.values.contains { recorder.conflict(of: $0) != nil }
     }
 
     private func openedAtLogin() -> Bool {
@@ -100,41 +107,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showStatus() {
         status.isSwitcherRunning = switcher.isRunning
+        status.exceptedApp = switcher.exceptedApp
+        status.unavailableShortcuts = SwitcherScope.allCases.filter(switcher.unavailable.contains)
+            .compactMap { settings.switcher.shortcuts[$0]?.display }
+        recorder.recheck()
         menuBar?.update(switcherRunning: switcher.isRunning)
     }
 
     // MARK: Settings
 
     private func connectSettings() {
-        _ = switcher.setShortcut(settings.switcher.shortcut)
+        for scope in SwitcherScope.allCases {
+            _ = switcher.setShortcut(settings.switcher.shortcuts[scope], for: scope)
+        }
+        switcher.onStatusChange = { [weak self] in self?.showStatus() }
         // Emits the current value immediately, then every change.
         settings.$switcher
             .removeDuplicates()
             .sink { [weak self] in self?.switcher.apply($0) }
             .store(in: &subscriptions)
         recorder.setPaused = { [weak self] paused in
-            guard let self, !self.switcher.setShortcutPaused(paused) else { return }
-            // The shortcut was taken while it was free. Stopping makes the menu bar and the setup
-            // window say so.
-            self.switcher.stop()
+            // The shortcut was taken while it was free. The menu bar and the setup window say so.
+            guard let self, !self.switcher.setRecording(paused) else { return }
             self.accessibilityChanged(self.permissions.accessibilityGranted)
         }
-        recorder.use = { [weak self] shortcut in self?.useShortcut(shortcut) ?? false }
+        recorder.shortcuts = { [weak self] in self?.settings.switcher.shortcuts ?? [:] }
+        recorder.isUnavailable = { [weak self] in self?.switcher.unavailable.contains($0) ?? false }
+        recorder.offReason = { [weak self] in
+            guard let self, !self.switcher.isRunning else { return nil }
+            return self.permissions.accessibilityGranted
+                ? "\(self.settings.switcher.shortcut.display) is not available. Choose another shortcut for all windows."
+                : "Accessibility is not allowed. See Permissions in the General tab."
+        }
+        recorder.use = { [weak self] shortcut, scope in self?.useShortcut(shortcut, for: scope) ?? false }
     }
 
-    private func useShortcut(_ shortcut: KeyCombo) -> Bool {
-        let previous = settings.switcher.shortcut
-        guard switcher.setShortcut(shortcut) else {
+    private func useShortcut(_ shortcut: KeyCombo?, for scope: SwitcherScope) -> Bool {
+        let previous = settings.switcher.shortcuts[scope]
+        guard switcher.setShortcut(shortcut, for: scope) else {
             showStatus()
             return false
         }
-        settings.switcher.shortcut = shortcut
+        settings.switcher.setShortcut(shortcut, for: scope)
+        showStatus()
         // Off although it is allowed to run: the old shortcut did not work. Try with the new one.
         if !switcher.isRunning, permissions.accessibilityGranted {
             accessibilityChanged(true)
-            if !switcher.isRunning {
-                _ = switcher.setShortcut(previous)
-                settings.switcher.shortcut = previous
+            // With another shortcut changed, the one for all windows is still the problem.
+            if !switcher.isRunning, scope == .allWindows {
+                _ = switcher.setShortcut(previous, for: scope)
+                settings.switcher.setShortcut(previous, for: scope)
                 return false
             }
         }
@@ -148,8 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow = SettingsWindowController(store: settings, recorder: recorder) { [weak self] in self?.showOnboarding() }
         }
         // A shortcut that may not work is why the user is here, or should be.
-        let needsAttention = recorder.conflict(of: settings.switcher.shortcut) != nil
-        settingsWindow?.show(needsAttention ? .switcher : category)
+        switcher.recheckShortcuts()
+        settingsWindow?.show(hasConflict ? .switcher : category)
     }
 
     private func showOnboarding() {

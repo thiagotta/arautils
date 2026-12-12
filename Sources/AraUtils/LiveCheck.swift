@@ -1,4 +1,5 @@
 import AppKit
+import AraCore
 import AraPlatform
 import SwitcherCore
 import SwitcherPlatform
@@ -55,6 +56,7 @@ enum LiveCheck {
             return await withCheckedContinuation { done in actor.perform(action, on: window) { done.resume(returning: $0) } }
         }
         func expect(_ name: String, _ action: WindowAction, on title: String, until condition: () -> Bool) async {
+            step = name
             let start = ProcessInfo.processInfo.systemUptime
             let accepted = await act(action, on: title)
             let reached = await wait(condition) != nil
@@ -64,7 +66,20 @@ enum LiveCheck {
         let found = await wait { ["Plain", "Second", "Unsaved", "Fixed"].allSatisfy { window($0) != nil } }
         report(found != nil, "Lists the test app's four windows", found)
         guard found != nil else { return }
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Somebody may be using the Mac meanwhile and change apps, or click a test window. Only the
+        // test app coming to the front by itself is our doing.
+        var step = "listing", arrivals: [(pid: pid_t, step: String, sinceInput: Double)] = []
+        let token = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let pid = app?.processIdentifier ?? 0
+            // Only how long ago, to tell a click on a test window from something we did.
+            let sinceInput = [CGEventType.leftMouseDown, .leftMouseUp, .keyDown, .flagsChanged]
+                .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
+            MainActor.assumeIsolated { arrivals.append((pid, step, sinceInput)) }
+        }
+        defer { NSWorkspace.shared.notificationCenter.removeObserver(token) }
 
         await expect("Minimises a window", .minimize, on: "Plain") { window("Plain")?.isMinimized == true }
         await expect("Restores it", .minimize, on: "Plain") { window("Plain")?.isMinimized == false }
@@ -79,10 +94,26 @@ enum LiveCheck {
         report(asked && window("Unsaved") != nil, "A window with unsaved changes stays and can ask")
         report(await !act(.close, on: "Fixed"), "Refuses to close a window without a close button")
         report(await !act(.fullscreen, on: "Fixed"), "Refuses full screen where it is not supported")
-        let same = NSWorkspace.shared.frontmostApplication?.processIdentifier == front
-        report(same, "The app in front is still in front")
+        let stolen = arrivals.filter { $0.pid == pid && $0.sinceInput > 0.3 }
+        report(stolen.isEmpty, "The test app never came to the front by itself")
+        for arrival in arrivals {
+            print("  – \(arrival.pid == pid ? "The test app" : "Another app") came to the front during: \(arrival.step); last click or key \(Int(arrival.sinceInput * 1000)) ms before")
+        }
 
         await expect("Quits the app", .quitApp, on: "Plain") { app.isTerminated && window("Plain") == nil }
         source.stop()
+        checkGuard()
+    }
+
+    /// Starts the real guard. It is told about shortcuts that are on, so that switching them on
+    /// when this process ends changes nothing. The script then checks that it is gone.
+    private static let guardian = GuardProcess(executable: GuardProcess.bundled)
+    private static func checkGuard() {
+        let ids = GuardProtocol.shortcuts.map(\.forward).filter { SystemShortcuts.isEnabled(id: $0) }
+        guard !ids.isEmpty else { return print("  – The guard is in use by the running AraUtils; not checked") }
+        let start = ProcessInfo.processInfo.systemUptime
+        let listens = guardian.tell(ids)
+        report(listens, "Starts the guard for shortcuts of macOS", ProcessInfo.processInfo.systemUptime - start)
+        if let pid = guardian.processIdentifier { print("guard \(pid)") }
     }
 }

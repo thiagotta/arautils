@@ -70,7 +70,7 @@ public final class MainScheduler: Scheduling {
 /// session, and the state of the hold modifier.
 @MainActor
 public final class SwitcherKeyboard: SessionInput {
-    public var onTrigger: (@MainActor (SwitcherMachine.Direction, TimeInterval) -> Void)?
+    public var onTrigger: (@MainActor (SwitcherMachine.Direction, SwitcherScope, TimeInterval) -> Void)?
     public var onMove: (@MainActor (SwitcherMachine.Direction) -> Void)?
     /// ⇧ went down during a session.
     public var onStepBack: (@MainActor () -> Void)?
@@ -87,10 +87,12 @@ public final class SwitcherKeyboard: SessionInput {
     /// The keys that act on windows, in the current keyboard layout.
     public static var actionKeyCodes: [UInt32] { actionKeys.compactMap { KeyboardLayout.keyCode(for: $0.0) } }
 
-    /// What opens the switcher: its modifiers are held, its key is tapped.
-    public private(set) var shortcut = KeyCombo(keyCode: KeyCode.tab, modifiers: .option)
+    /// What opens the switcher, by what it is for: the modifiers are held, the key is tapped.
+    private var shortcuts: [SwitcherScope: KeyCombo] = [:]
+    /// Whose modifiers count: the session's, or the last one's.
+    private var scope = SwitcherScope.allWindows
     /// The modifiers held for the duration of a session.
-    public var hold: Modifiers { shortcut.modifiers }
+    private var hold: Modifiers { shortcuts[scope]?.modifiers ?? [] }
 
     private let hotkeys = HotkeyCenter.shared
     private var triggerKeys: [HotkeyCenter.Registration] = []
@@ -104,48 +106,35 @@ public final class SwitcherKeyboard: SessionInput {
 
     public var isActive: Bool { !triggerKeys.isEmpty }
 
-    /// Uses another shortcut from now on. Returns false, and goes back to the old one, when macOS
-    /// refuses. Should the old one be gone by then too, `isActive` is false.
-    public func setShortcut(_ new: KeyCombo) -> Bool {
-        guard new != shortcut else { return true }
-        let old = shortcut
-        let wasActive = isActive
+    /// Registers these shortcuts and starts watching the modifiers. Returns those macOS refused;
+    /// when that includes the one for all windows, nothing is registered.
+    public func activate(_ shortcuts: [SwitcherScope: KeyCombo]) -> Set<SwitcherScope> {
         deactivate()
-        shortcut = new
-        guard wasActive, !activate() else { return true }
-        shortcut = old
-        activate()
-        return false
-    }
-
-    /// Registers the trigger shortcuts and starts watching the hold modifier.
-    /// Returns false when the trigger could not be registered.
-    @discardableResult
-    public func activate() -> Bool {
-        guard !isActive else { return true }
         // Reading the layout is slow the first time only; do it before the first session needs it.
         _ = KeyboardLayout.keyCode(for: "w")
-        let shortcut = self.shortcut
-        let forward = hotkeys.register(shortcut) { [weak self] time in
-            self?.onTrigger?(.forward, time)
-            self?.repeatWhileHeld(shortcut.keyCode) { [weak self] in self?.onMove?(.forward) }
+        self.shortcuts = shortcuts
+        var refused: Set<SwitcherScope> = []
+        for scope in SwitcherScope.allCases {
+            guard let shortcut = shortcuts[scope] else { continue }
+            let forward = register(shortcut, .forward, scope: scope)
+            let backward = register(shortcut.adding(.shift), .backward, scope: scope)
+            if let forward {
+                triggerKeys += [forward, backward].compactMap { $0 }
+            } else {
+                if let backward { hotkeys.unregister(backward) }
+                refused.insert(scope)
+            }
         }
-        let backward = hotkeys.register(shortcut.adding(.shift)) { [weak self] time in
-            self?.onTrigger?(.backward, time)
-            self?.repeatWhileHeld(shortcut.keyCode) { [weak self] in self?.onMove?(.backward) }
-        }
-        triggerKeys = [forward, backward].compactMap { $0 }
-        guard forward != nil else {
+        guard !refused.contains(.allWindows) else {
             deactivate()
-            return false
+            return refused
         }
 
-        let hold = self.hold
         let watcher = ModifierWatcher { [weak self] modifiers in
             guard let self else { return }
             let shiftWentDown = modifiers.contains(.shift) && !self.isShiftDown
             self.isShiftDown = modifiers.contains(.shift)
-            self.onHoldChanged?(modifiers.contains(hold))
+            self.onHoldChanged?(modifiers.contains(self.hold))
             if shiftWentDown, !self.sessionKeys.isEmpty {
                 // A ⇥ still held down must not go on stepping forward.
                 self.repeater.stop()
@@ -158,7 +147,19 @@ public final class SwitcherKeyboard: SessionInput {
         wakeToken = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak watcher] _ in watcher?.reenable() }
-        return true
+        return refused
+    }
+
+    private func register(
+        _ combo: KeyCombo, _ direction: SwitcherMachine.Direction, scope: SwitcherScope
+    ) -> HotkeyCenter.Registration? {
+        hotkeys.register(combo) { [weak self] time in
+            guard let self else { return }
+            let isOther = !self.sessionKeys.isEmpty && scope != self.scope
+            self.onTrigger?(direction, scope, time)
+            guard !isOther else { return }
+            self.repeatWhileHeld(combo.keyCode) { [weak self] in self?.onMove?(direction) }
+        }
     }
 
     public func deactivate() {
@@ -175,8 +176,9 @@ public final class SwitcherKeyboard: SessionInput {
 
     public var isHoldDown: Bool { ModifierWatcher.current.contains(hold) }
 
-    public func sessionDidBegin() {
+    public func sessionDidBegin(_ scope: SwitcherScope) {
         guard sessionKeys.isEmpty else { return }
+        self.scope = scope
         // Changes can be missed, and ⇧ held from opening backwards must not count as a press.
         isShiftDown = ModifierWatcher.current.contains(.shift)
         func add(

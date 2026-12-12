@@ -28,6 +28,15 @@ public enum PrivateSymbols {
         Int32, UInt32, CFArray, UInt32, UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>
     ) -> Unmanaged<CFArray>?
 
+    /// `CGSGetSymbolicHotKeyValue`: character, key code and modifiers of a numbered macOS shortcut.
+    public typealias GetSystemShortcut = @convention(c) (
+        Int32, UnsafeMutablePointer<UInt16>?, UnsafeMutablePointer<UInt16>?, UnsafeMutablePointer<UInt32>?
+    ) -> Int32
+    /// `CGSIsSymbolicHotKeyEnabled`
+    public typealias IsSystemShortcutEnabled = @convention(c) (Int32) -> Bool
+    /// `CGSSetSymbolicHotKeyEnabled`: lasts beyond the end of this process.
+    public typealias SetSystemShortcutEnabled = @convention(c) (Int32, Bool) -> Int32
+
     public static let axGetWindow: AXGetWindow? = lookup("_AXUIElementGetWindow")
     public static let getProcessForPID: GetProcessForPID? = lookup("GetProcessForPID")
     public static let setFrontProcess: SetFrontProcess? = lookup("_SLPSSetFrontProcessWithOptions")
@@ -38,6 +47,10 @@ public enum PrivateSymbols {
     public static let mainConnection: MainConnection? = lookup("CGSMainConnectionID")
     public static let copyDisplaySpaces: CopyDisplaySpaces? = lookup("CGSCopyManagedDisplaySpaces")
     public static let copyWindows: CopyWindows? = lookup("CGSCopyWindowsWithOptionsAndTags")
+
+    public static let getSystemShortcut: GetSystemShortcut? = lookup("CGSGetSymbolicHotKeyValue")
+    public static let isSystemShortcutEnabled: IsSystemShortcutEnabled? = lookup("CGSIsSymbolicHotKeyEnabled")
+    public static let setSystemShortcutEnabled: SetSystemShortcutEnabled? = lookup("CGSSetSymbolicHotKeyEnabled")
 
     /// `_SLPSSetFrontProcessWithOptions` mode: the request comes from the user.
     public static let frontProcessUserGenerated: UInt32 = 0x200
@@ -54,6 +67,9 @@ public enum PrivateSymbols {
             ("CGSMainConnectionID", mainConnection != nil),
             ("CGSCopyManagedDisplaySpaces", copyDisplaySpaces != nil),
             ("CGSCopyWindowsWithOptionsAndTags", copyWindows != nil),
+            ("CGSGetSymbolicHotKeyValue", getSystemShortcut != nil),
+            ("CGSIsSymbolicHotKeyEnabled", isSystemShortcutEnabled != nil),
+            ("CGSSetSymbolicHotKeyEnabled", setSystemShortcutEnabled != nil),
         ]
     }
 

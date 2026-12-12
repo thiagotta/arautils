@@ -118,7 +118,8 @@ public struct WindowCatalog: Sendable {
             return WindowSnapshot(
                 id: entry.facts.id, pid: entry.facts.pid, appName: app.name, title: entry.facts.title,
                 size: entry.facts.size, isMinimized: entry.facts.isMinimized, isAppHidden: app.isHidden,
-                isFullscreen: entry.facts.isFullscreen, otherSpace: spaces.otherSpace(for: entry.facts.spaces)
+                isFullscreen: entry.facts.isFullscreen, otherSpace: spaces.otherSpace(for: entry.facts.spaces),
+                bundleID: app.bundleID
             )
         }
     }

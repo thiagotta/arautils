@@ -1,6 +1,7 @@
 import AppKit
 import AraCore
 import AraDesign
+import AraPlatform
 import SwitcherCore
 import SwitcherPlatform
 import SwitcherUI
@@ -13,11 +14,45 @@ final class SwitcherFeature {
     private let keyboard = SwitcherKeyboard()
     private let scheduler = MainScheduler()
     private let thumbnails = ThumbnailService()
+    private let screens = ScreenLocator()
+    private let guardian = GuardProcess(executable: GuardProcess.bundled)
+    private let takeover: ShortcutTakeover
     private var panel: SwitcherPanelController?
     private var coordinator: SwitcherCoordinator?
 
     private(set) var isRunning = false
     private(set) var settings = SwitcherSettings()
+    private let control: ShortcutControl
+    private var tokens: [NSObjectProtocol] = []
+    /// The app in front in which the user turned the shortcuts off.
+    private(set) var exceptedApp: String?
+    /// Optional shortcuts macOS did not give us.
+    var unavailable: Set<SwitcherScope> { control.unavailable }
+    /// Called when any of this changed by itself.
+    var onStatusChange: (() -> Void)?
+
+    private static let takenKey = "switcher.takenShortcuts"
+
+    init(defaults: UserDefaults = .standard) {
+        let guardian = self.guardian
+        let takeover = ShortcutTakeover(system: .init(
+            tellGuard: { guardian.tell($0) },
+            remembered: { (defaults.array(forKey: Self.takenKey) as? [Int] ?? []).compactMap(Int32.init(exactly:)) },
+            remember: { defaults.set($0.map(Int.init), forKey: Self.takenKey) }
+        ))
+        self.takeover = takeover
+        control = ShortcutControl(system: .init(
+            register: { [keyboard] in keyboard.activate($0) }, unregister: { [keyboard] in keyboard.deactivate() },
+            take: { takeover.take($0) }, replaceable: { Set(SystemShortcuts.replaceable.keys) }
+        ))
+        guardian.onEnd = { [weak self] in
+            // Without a guard, shortcuts of macOS cannot be used. Find out what is left.
+            if !takeover.guardEnded() { self?.recheckShortcuts() }
+        }
+    }
+
+    /// Gives macOS back what an earlier run left switched off. Call it once, at launch.
+    func recoverShortcuts() { takeover.recover() }
 
     /// Starts tracking windows and registers the shortcut. Requires Accessibility.
     @discardableResult
@@ -32,14 +67,16 @@ final class SwitcherFeature {
         )
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actor
+            thumbnails: thumbnails, actions: actor, screens: screens
         )
         self.coordinator = coordinator
         applySettings()
 
         source.onAppTracked = { [icons] application in icons.warm(application) }
         source.onChange = { [weak coordinator] in coordinator?.catalogDidChange() }
-        keyboard.onTrigger = { [weak coordinator] direction, time in coordinator?.trigger(direction, pressedAt: time) }
+        keyboard.onTrigger = { [weak coordinator] direction, scope, time in
+            coordinator?.trigger(direction, scope: scope, pressedAt: time)
+        }
         keyboard.onMove = { [weak coordinator] direction in coordinator?.move(direction) }
         keyboard.onStepBack = { [weak coordinator] in coordinator?.stepBack() }
         keyboard.onMoveRows = { [weak coordinator] delta in coordinator?.moveRows(delta) }
@@ -52,7 +89,8 @@ final class SwitcherFeature {
         panel.onClickOutside = { [weak coordinator] in coordinator?.pointerClickedOutside() }
 
         source.start()
-        guard keyboard.activate() else {
+        watchFrontApp()
+        guard control.start() else {
             stop()
             return false
         }
@@ -61,46 +99,100 @@ final class SwitcherFeature {
         return true
     }
 
+    // MARK: Shortcuts
+
+    /// Changes one shortcut; nil removes it. Returns false, and keeps the old ones, when macOS
+    /// refuses. The switcher stops when not even those work any more.
+    func setShortcut(_ shortcut: KeyCombo?, for scope: SwitcherScope) -> Bool {
+        coordinator?.abort()
+        let isAccepted = control.set(shortcut, for: scope)
+        stopIfShortcutIsLost()
+        return isAccepted
+    }
+
+    /// Lets go of the shortcuts while a new one is being recorded, so that they can be pressed.
+    /// Returns false when they could not be had back, and the switcher stopped.
+    func setRecording(_ isRecording: Bool) -> Bool {
+        let wasRunning = isRunning
+        setSuspended(isRecording, .recording)
+        return isRunning == wasRunning
+    }
+
+    private func setSuspended(_ isSuspended: Bool, _ reason: ShortcutControl.Suspension) {
+        let before = control.isSuspended
+        control.setSuspended(isSuspended, reason)
+        if control.isSuspended != before { coordinator?.abort() }
+        stopIfShortcutIsLost()
+    }
+
+    private func stopIfShortcutIsLost() {
+        if isRunning, !control.isOn { stop() }
+    }
+
+    /// Makes sure that shortcuts taken from macOS are still ours.
+    func recheckShortcuts() {
+        guard control.recheck() else { return }
+        coordinator?.abort()
+        stopIfShortcutIsLost()
+        onStatusChange?()
+    }
+
+    private func watchFrontApp() {
+        if tokens.isEmpty {
+            let center = NSWorkspace.shared.notificationCenter
+            tokens = [
+                center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                    let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    let id = app?.bundleIdentifier, name = app?.localizedName
+                    MainActor.assumeIsolated {
+                        self?.frontAppChanged(to: id, name: name)
+                        self?.recheckShortcuts()
+                    }
+                },
+                center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.recheckShortcuts() }
+                },
+            ]
+        }
+        let app = NSWorkspace.shared.frontmostApplication
+        frontAppChanged(to: app?.bundleIdentifier, name: app?.localizedName)
+    }
+
+    private func frontAppChanged(to bundleID: String?, name: String?) {
+        let isExcepted = bundleID.map(settings.apps(treated: .turnsShortcutsOff).contains) ?? false
+        let app = isExcepted ? name ?? bundleID : nil
+        guard app != exceptedApp else { return }
+        exceptedApp = app
+        setSuspended(isExcepted, .exceptedApp)
+        onStatusChange?()
+    }
+
     /// Uses these settings from the next time the switcher opens. The shortcut is set separately,
     /// because macOS can refuse it.
     func apply(_ settings: SwitcherSettings) {
         self.settings = settings
         applySettings()
+        if isRunning { watchFrontApp() }
     }
 
     private func applySettings() {
         let metrics = TileMetrics(size: settings.size)
         panel?.metrics = metrics
         var configuration = SwitcherCoordinator.Configuration()
-        configuration.filter = settings.filter
+        configuration.filter = settings.effectiveFilter
         configuration.showDelay = settings.showDelay
         configuration.thumbnailPixelHeight = Int(metrics.slotHeights.max() ?? 112) * 2
         coordinator?.configuration = configuration
     }
 
-    /// Returns false, and keeps the old shortcut, when macOS refuses the new one.
-    func setShortcut(_ shortcut: KeyCombo) -> Bool {
-        coordinator?.abort()
-        if keyboard.setShortcut(shortcut) { return true }
-        if isRunning, !keyboard.isActive { stop() }
-        return false
-    }
-
-    /// Lets go of the shortcut while a new one is being recorded, so that it can be pressed.
-    func setShortcutPaused(_ paused: Bool) -> Bool {
-        guard isRunning else { return true }
-        coordinator?.abort()
-        if paused {
-            keyboard.deactivate()
-            return true
-        }
-        return keyboard.activate()
-    }
-
     func stop() {
         coordinator?.abort()
-        keyboard.deactivate()
+        control.stop()
+        takeover.release()
         source.stop()
+        tokens.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        tokens = []
+        exceptedApp = nil
         coordinator = nil
         if isRunning { Log.switcher.info("Switcher stopped") }
         isRunning = false

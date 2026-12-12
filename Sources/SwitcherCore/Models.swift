@@ -75,11 +75,14 @@ public struct WindowSnapshot: Equatable, Identifiable, Sendable {
     public var isFullscreen: Bool
     /// Where the window is, or nil when it is on a Space that is showing.
     public var otherSpace: OtherSpace?
+    public var bundleID: String?
 
     public init(
         id: WindowID, pid: Int32, appName: String, title: String, size: CGSize = CGSize(width: 800, height: 600),
-        isMinimized: Bool = false, isAppHidden: Bool = false, isFullscreen: Bool = false, otherSpace: OtherSpace? = nil
+        isMinimized: Bool = false, isAppHidden: Bool = false, isFullscreen: Bool = false, otherSpace: OtherSpace? = nil,
+        bundleID: String? = nil
     ) {
+        self.bundleID = bundleID
         self.otherSpace = otherSpace
         self.id = id
         self.pid = pid

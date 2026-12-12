@@ -1,5 +1,6 @@
 import AraCore
 import Foundation
+import SwitcherCore
 import Testing
 @testable import AraUtils
 
@@ -7,25 +8,30 @@ import Testing
     var systemPaused = false
     var ownPaused = false
     var keyDown = false
+    var systemShortcuts: Set = [KeyCombo(keyCode: 49, modifiers: .command)]
+    var replaceable: Set = [KeyCombo(keyCode: KeyCode.tab, modifiers: .command)]
     var accepts = true
     var used: [KeyCombo] = []
+    var usedScope: SwitcherScope?
     /// Whether everything was back in place when the new shortcut was tried.
     var wasRestoredBeforeUse = true
     private(set) var recorder: ShortcutRecorder!
 
     init() {
         var system = ShortcutRecorder.System()
-        system.shortcuts = { [KeyCombo(keyCode: 49, modifiers: .command)] }
+        system.shortcuts = { [weak self] in self?.systemShortcuts ?? [] }
+        system.replaceable = { [weak self] in self?.replaceable ?? [] }
         system.setPaused = { [weak self] in self?.systemPaused = $0 }
         system.isKeyDown = { [weak self] _ in self?.keyDown ?? false }
         system.actionKeys = { [13, 46] }
         system.letterKeys = { [8, 12, 13] }
         recorder = ShortcutRecorder(system: system)
         recorder.setPaused = { [weak self] in self?.ownPaused = $0 }
-        recorder.use = { [weak self] combo in
+        recorder.use = { [weak self] combo, scope in
             guard let self else { return false }
             if self.systemPaused || self.ownPaused { self.wasRestoredBeforeUse = false }
-            self.used.append(combo)
+            if let combo { self.used.append(combo) }
+            self.usedScope = scope
             return self.accepts
         }
     }
@@ -108,10 +114,10 @@ import Testing
     @Test func aShortcutMacOSDoesNotAcceptIsReported() {
         let f = Fixture()
         f.accepts = false
-        f.recorder.choose(controlTab)
+        f.recorder.choose(controlTab, for: .allWindows)
         #expect(f.recorder.refusal?.contains("did not accept") == true)
         f.accepts = true
-        f.recorder.choose(controlTab)
+        f.recorder.choose(controlTab, for: .allWindows)
         #expect(f.recorder.refusal == nil)
     }
 
@@ -130,6 +136,50 @@ import Testing
         #expect(f.isIdle && f.recorder.refusal != nil)
     }
 
+    @Test func aShortcutCountsOnlyForWhatItWasRecordedFor() async {
+        let f = Fixture()
+        f.recorder.shortcuts = { [.allWindows: KeyCombo(keyCode: KeyCode.tab, modifiers: .option)] }
+        f.recorder.start(.activeApp)
+        f.press(KeyCode.tab, .option)
+        #expect(f.recorder.refusal == "⌥⇥ is already used for all windows.")
+        #expect(f.recorder.refusedScope == .activeApp && f.recorder.recording == .activeApp)
+        f.press(KeyCode.tab, .control)
+        await f.wait { !f.used.isEmpty }
+        #expect(f.used == [controlTab] && f.usedScope == .activeApp)
+    }
+
+    @Test func goingBackToTheDefaultCannotDoubleAShortcut() {
+        let f = Fixture()
+        let optionTab = KeyCombo(keyCode: KeyCode.tab, modifiers: .option)
+        f.recorder.shortcuts = { [.allWindows: KeyCombo(keyCode: KeyCode.tab, modifiers: .control), .activeApp: optionTab] }
+        f.recorder.choose(optionTab, for: .allWindows)
+        #expect(f.used.isEmpty && f.recorder.refusal == "⌥⇥ is already used for windows of the active app.")
+    }
+
+    @Test func theAppSwitcherCanBeReplacedWhenItCanBeGivenBack() async {
+        let commandTab = KeyCombo(keyCode: KeyCode.tab, modifiers: .command)
+        let f = Fixture()
+        f.systemShortcuts = [commandTab, commandTab.adding(.shift)]
+        f.recorder.start()
+        f.press(KeyCode.tab, .command)
+        await f.wait { !f.used.isEmpty }
+        #expect(f.used == [commandTab])
+        #expect(f.recorder.warning(about: commandTab) == nil)
+        #expect(f.recorder.replacement(by: commandTab) == "the macOS app switcher")
+
+        f.replaceable = []
+        f.recorder.start()
+        f.press(KeyCode.tab, .command)
+        #expect(f.recorder.refusal == "macOS already uses ⌘⇥.")
+    }
+
+    @Test func aShortcutMacOSDidNotGiveIsPointedOut() {
+        let f = Fixture()
+        f.recorder.isUnavailable = { $0 == .screen }
+        #expect(f.recorder.warning(about: controlTab, for: .screen) != nil)
+        #expect(f.recorder.warning(about: controlTab, for: .activeApp) == nil)
+    }
+
     @Test func conflictsWithMacOSArePointedOut() {
         let f = Fixture()
         #expect(f.recorder.warning(about: KeyCombo(keyCode: KeyCode.tab, modifiers: .option)) == nil)
@@ -142,7 +192,8 @@ import Testing
         defer { defaults.removePersistentDomain(forName: name) }
         let store = SettingsStore(defaults: defaults)
         #expect(store.showsMenuBarIcon)
-        store.switcher.shortcut = controlTab
+        store.switcher.setShortcut(controlTab, for: .allWindows)
+        store.switcher.exceptions = [AppException(bundleID: "a.b", name: "A", treatment: .turnsShortcutsOff)]
         store.switcher.size = .large
         store.showsMenuBarIcon = false
         let next = SettingsStore(defaults: defaults)

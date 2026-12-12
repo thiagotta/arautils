@@ -23,7 +23,9 @@ Requirements: macOS 26 on Apple Silicon. Built with Swift 6 and Swift Package Ma
 
 With the pointer: click a window to switch to it, use the buttons on its tile, or middle-click to close it. After an action the ring is grey, and releasing ⌥ leaves you where you were.
 
-Settings (menu bar icon, or open AraUtils again) has the shortcut, which windows are listed, their size and delay, and starting at login.
+Settings (menu bar icon, or open AraUtils again) has the shortcuts, which windows are listed, their size and delay, exceptions for apps, and starting at login.
+
+Two more shortcuts can be added there: one for the windows of the active app and one for the windows on the screen you are working on. ⌘⇥ can be used as well: AraUtils then replaces the macOS app switcher while it runs, and gives it back when it ends, even after a crash.
 
 AraUtils needs the **Accessibility** permission to see and focus windows. It asks on first launch and starts working as soon as you allow it.
 
@@ -41,7 +43,7 @@ The identity script asks for your login password once, so that `codesign` can us
 Useful while developing:
 
 ```bash
-build/AraUtils.app/Contents/MacOS/AraUtils --diagnose
+scripts/diagnose.sh
 log stream --level debug --predicate 'subsystem == "app.arautils"'
 ```
 
@@ -57,7 +59,7 @@ log stream --level debug --predicate 'subsystem == "app.arautils"'
 
 ## Notes
 
-AraUtils uses a few undocumented macOS functions (to identify windows and to focus a specific window), so it is not sandboxed and cannot be distributed through the Mac App Store. They are isolated in `Sources/AraPlatform/PrivateSymbols.swift` and resolved at run time.
+AraUtils uses a few undocumented macOS functions (to identify windows, to focus a specific window and to take over ⌘⇥), so it is not sandboxed and cannot be distributed through the Mac App Store. They are isolated in `Sources/AraPlatform/PrivateSymbols.swift` and resolved at run time.
 
 ## Acknowledgements
 

@@ -29,6 +29,38 @@ public enum SystemShortcuts {
         })
     }
 
+    // MARK: Ones AraUtils can take over
+
+    /// ⌘⇥ and "move focus to next window", as they are set right now, with their own number and that
+    /// of their ⇧ variant. Empty when this macOS lacks the functions.
+    public static var replaceable: [KeyCombo: [Int32]] {
+        guard let get = PrivateSymbols.getSystemShortcut, PrivateSymbols.isSystemShortcutEnabled != nil,
+              PrivateSymbols.setSystemShortcutEnabled != nil else { return [:] }
+        func combo(_ id: Int32) -> KeyCombo? {
+            var key: UInt16 = 0, flags: UInt32 = 0
+            guard get(id, nil, &key, &flags) == 0, key < 128 else { return nil }
+            var modifiers: Modifiers = []
+            if flags & 0x10_0000 != 0 { modifiers.insert(.command) }
+            if flags & 0x08_0000 != 0 { modifiers.insert(.option) }
+            if flags & 0x04_0000 != 0 { modifiers.insert(.control) }
+            if flags & 0x02_0000 != 0 { modifiers.insert(.shift) }
+            return modifiers.isEmpty ? nil : KeyCombo(keyCode: UInt32(key), modifiers: modifiers)
+        }
+        return GuardProtocol.shortcuts.reduce(into: [:]) { result, ids in
+            // Without a matching ⇧ variant, stepping back would still go to macOS.
+            guard let forward = combo(ids.forward), !forward.modifiers.contains(.shift),
+                  combo(ids.backward) == forward.adding(.shift) else { return }
+            result[forward] = [ids.forward, ids.backward]
+        }
+    }
+
+    public nonisolated static func isEnabled(id: Int32) -> Bool { PrivateSymbols.isSystemShortcutEnabled?(id) ?? true }
+
+    public nonisolated static func setEnabled(_ isEnabled: Bool, id: Int32) {
+        let status = PrivateSymbols.setSystemShortcutEnabled?(id, isEnabled) ?? -1
+        if status != 0 { Log.input.error("macOS shortcut \(id) could not be set to \(isEnabled) (\(status))") }
+    }
+
     private static let arrowKeys: Set<UInt32> = [
         KeyCode.leftArrow, KeyCode.rightArrow, KeyCode.upArrow, KeyCode.downArrow,
     ]

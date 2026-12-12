@@ -51,11 +51,13 @@ public final class ModifierWatcher: @unchecked Sendable {
         }
         tap = port
         nonisolated(unsafe) let unsafePort = port
-        let thread = Thread { [weak self] in
+        // Keeps the watcher alive until the run loop has ended: a callback may be under way when
+        // `stop()` is called.
+        let thread = Thread { [self] in
             guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, unsafePort, 0) else { return }
             guard let current = CFRunLoopGetCurrent() else { return }
             CFRunLoopAddSource(current, source, .commonModes)
-            self?.setRunLoop(current)
+            setRunLoop(current)
             CFRunLoopRun()
         }
         thread.name = "app.arautils.modifier-tap"

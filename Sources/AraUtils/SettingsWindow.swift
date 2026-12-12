@@ -4,6 +4,7 @@ import AraDesign
 import AraPlatform
 import SwiftUI
 import SwitcherCore
+import UniformTypeIdentifiers
 
 /// What the settings are sorted into: the app itself, then one category per utility.
 enum SettingsCategory: Int, CaseIterable {
@@ -220,11 +221,21 @@ struct SwitcherSettingsView: View {
     @ObservedObject var recorder: ShortcutRecorder
     var maximumHeight = tallestPage
 
-    private var shortcut: KeyCombo { store.switcher.shortcut }
-
     var body: some View {
         SettingsPage(maximumHeight: maximumHeight) {
-            Section("Shortcut") { shortcutRow }
+            if let reason = recorder.offReason() {
+                Section {
+                    Label {
+                        Text("Window switching is off")
+                        Text(reason)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                }
+            }
+            Section("Shortcuts") {
+                ForEach(SwitcherScope.allCases, id: \.self) { ShortcutRow(scope: $0, store: store, recorder: recorder) }
+            }
             Section("Windows to Show") {
                 Toggle("Minimized windows", isOn: $store.switcher.filter.showsMinimized)
                 Toggle("Windows of hidden apps", isOn: $store.switcher.filter.showsHiddenApps)
@@ -247,6 +258,7 @@ struct SwitcherSettingsView: View {
                     if store.switcher.showDelay > 0 { Text("A quick tap switches without showing them.") }
                 }
             }
+            Section("Exceptions") { ExceptionRows(exceptions: $store.switcher.exceptions) }
         } footer: {
             EmptyView()
         }
@@ -255,59 +267,175 @@ struct SwitcherSettingsView: View {
     private static func title(forDelay delay: TimeInterval) -> String {
         delay == 0 ? "No delay" : "\(delay.formatted(.number.precision(.fractionLength(1)))) seconds"
     }
+}
 
-    // MARK: Shortcut
+/// What a shortcut is for, how to use it, and the field that records it.
+private struct ShortcutRow: View {
+    let scope: SwitcherScope
+    @ObservedObject var store: SettingsStore
+    @ObservedObject var recorder: ShortcutRecorder
 
-    private var shortcutRow: some View {
+    private var shortcut: KeyCombo? { store.switcher.shortcuts[scope] }
+    private var isRecording: Bool { recorder.recording == scope }
+    private var isPlaceholder: Bool { isRecording ? recorder.held.isEmpty : shortcut == nil }
+
+    var body: some View {
         LabeledContent {
             HStack(spacing: Tokens.Space.sm) {
-                if shortcut != SwitcherSettings.defaultShortcut, !recorder.isRecording {
-                    let standard = SwitcherSettings.defaultShortcut
-                    Button { recorder.choose(standard) } label: { Image(systemName: "arrow.counterclockwise") }
-                        .buttonStyle(.borderless)
-                        .help("Use \(standard.display) again")
-                        .accessibilityLabel("Use \(standard.spoken) again")
-                }
-                Button(action: recorder.start) {
-                    Text(fieldText)
-                        .font(.system(size: 13, weight: recorder.isRecording && recorder.held.isEmpty ? .regular : .medium))
-                        .foregroundStyle(recorder.isRecording && recorder.held.isEmpty ? .secondary : .primary)
-                        .frame(minWidth: 120)
-                        .padding(.vertical, Tokens.Space.xs)
-                        .padding(.horizontal, Tokens.Space.sm)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(recorder.isRecording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: recorder.isRecording ? 2 : 1)
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(recorder.isRecording ? "Press a shortcut" : "Shortcut, \(shortcut.spoken)")
-                .accessibilityHint("Records another shortcut")
+                if !recorder.isRecording { resetButton }
+                field
             }
         } label: {
-            Text("Switch windows")
-            if let refusal = recorder.refusal {
+            Text(scope.title)
+            if let refusal = recorder.refusal, recorder.refusedScope == scope {
                 Text(refusal).foregroundStyle(.red)
+            } else if isRecording {
+                Text("Press Escape to cancel.")
             } else {
-                Text(recorder.isRecording ? "Press Escape to cancel." : explanation)
-                if !recorder.isRecording, let warning = recorder.warning(about: shortcut) {
+                Text(explanation)
+                if let shortcut, let warning = recorder.warning(about: shortcut, for: scope) {
                     Text(warning).foregroundStyle(.orange)
                 }
             }
         }
     }
 
+    @ViewBuilder private var resetButton: some View {
+        if scope == .allWindows {
+            let standard = SwitcherSettings.defaultShortcut
+            if shortcut != standard {
+                button("arrow.counterclockwise", help: "Use \(standard.display) again", spoken: "Use \(standard.spoken) again", standard)
+            }
+        } else if shortcut != nil {
+            button("xmark.circle.fill", help: "Remove this shortcut", spoken: "Remove the shortcut for \(scope.phrase)", nil)
+        }
+    }
+
+    private func button(_ symbol: String, help: String, spoken: String, _ new: KeyCombo?) -> some View {
+        Button { recorder.choose(new, for: scope) } label: { Image(systemName: symbol) }
+            .buttonStyle(.borderless)
+            .help(help)
+            .accessibilityLabel(spoken)
+    }
+
+    private var field: some View {
+        Button { recorder.start(scope) } label: {
+            Text(fieldText)
+                .font(.system(size: 13, weight: isPlaceholder ? .regular : .medium))
+                .foregroundStyle(isPlaceholder ? .secondary : .primary)
+                .frame(minWidth: 120)
+                .padding(.vertical, Tokens.Space.xs)
+                .padding(.horizontal, Tokens.Space.sm)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(isRecording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isRecording ? 2 : 1)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isRecording ? "Press a shortcut" : "Shortcut for \(scope.phrase), \(shortcut?.spoken ?? "none")")
+        .accessibilityHint("Records another shortcut")
+    }
+
     private var fieldText: String {
-        guard recorder.isRecording else { return shortcut.display }
+        guard isRecording else { return shortcut?.display ?? "Add Shortcut" }
         return recorder.held.isEmpty ? "Press a shortcut" : recorder.held.symbols + "…"
     }
 
     private var explanation: String {
+        guard let shortcut else {
+            return switch scope {
+            case .allWindows, .activeApp: "For example ⌥\(KeyNames.symbol(Self.keyAboveTab))."
+            case .screen: "The screen you are working on, if you have several."
+            }
+        }
         let hold = shortcut.modifiers.symbols
-        let usage = "Hold \(hold) and press \(KeyNames.symbol(shortcut.keyCode)). Release \(hold) to switch."
-        guard shortcut != SwitcherSettings.defaultShortcut else { return usage }
-        return usage + " Other apps no longer receive \(shortcut.display)."
+        let usage = scope == .allWindows ? "Hold \(hold) and press \(KeyNames.symbol(shortcut.keyCode)). Release \(hold) to switch. " : ""
+        // Nothing is taken from anyone while switching is off.
+        guard recorder.offReason() == nil else { return usage }
+        if let replaced = recorder.replacement(by: shortcut) {
+            return usage + "Replaces \(replaced) while AraUtils is running."
+        }
+        return shortcut == SwitcherSettings.defaultShortcut ? usage : usage + "Other apps no longer receive \(shortcut.display)."
+    }
+
+    /// The key macOS itself uses to go to the next window of an app, which depends on the keyboard.
+    private static var keyAboveTab: UInt32 {
+        SystemShortcuts.replaceable.keys.first { $0.keyCode != KeyCode.tab }?.keyCode ?? 50
+    }
+}
+
+/// The apps that are treated differently, and the menu that adds one.
+private struct ExceptionRows: View {
+    @Binding var exceptions: [AppException]
+
+    var body: some View {
+        ForEach($exceptions) { $exception in
+            LabeledContent {
+                Picker("Treatment of \(exception.name)", selection: $exception.treatment) {
+                    Text("Leave out its windows").tag(AppException.Treatment.hidesWindows)
+                    Text("Turn shortcuts off in it").tag(AppException.Treatment.turnsShortcutsOff)
+                }
+                .labelsHidden()
+                .fixedSize()
+                Button { remove(exception) } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.borderless)
+                    .help("Remove this exception")
+                    .accessibilityLabel("Remove the exception for \(exception.name)")
+            } label: {
+                HStack(spacing: Tokens.Space.sm) {
+                    Image(nsImage: Self.icon(of: exception.bundleID)).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                    Text(exception.name).lineLimit(1).truncationMode(.middle)
+                }
+            }
+        }
+        LabeledContent {
+            Menu("Add App…") {
+                ForEach(candidates) { app in Button(app.name) { add(app) } }
+                Divider()
+                Button("Other…", action: chooseOther)
+            }
+            .fixedSize()
+        } label: {
+            Text("For apps you never switch to, or that need the shortcuts themselves.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Running apps with windows of their own that are not in the list yet.
+    private var candidates: [AppException] {
+        var seen = Set(exceptions.map(\.bundleID) + [Bundle.main.bundleIdentifier ?? ""])
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app in app.bundleIdentifier.map { AppException(bundleID: $0, name: app.localizedName ?? $0) } }
+            .filter { seen.insert($0.bundleID).inserted }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func add(_ app: AppException) {
+        guard !exceptions.contains(where: { $0.bundleID == app.bundleID }) else { return }
+        exceptions.append(app)
+    }
+
+    private func remove(_ app: AppException) { exceptions.removeAll { $0.bundleID == app.bundleID } }
+
+    private func chooseOther() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            guard let id = Bundle(url: url)?.bundleIdentifier else { continue }
+            add(AppException(bundleID: id, name: FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")))
+        }
+    }
+
+    private static func icon(of bundleID: String) -> NSImage {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { NSWorkspace.shared.icon(forFile: $0.path) }
+            ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }
 }

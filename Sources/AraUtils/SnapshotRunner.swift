@@ -114,9 +114,16 @@ enum SnapshotRunner {
             change(&store.switcher)
             return AnyView(SwitcherSettingsView(store: store, recorder: recorder, maximumHeight: maximumHeight))
         }
+        // Offscreen there is no bundle with the guard in it.
+        func withTakeover() -> ShortcutRecorder {
+            var system = ShortcutRecorder.System()
+            system.replaceable = { [KeyCombo(keyCode: KeyCode.tab, modifiers: .command)] }
+            return ShortcutRecorder(system: system)
+        }
         let controlTab = KeyCombo(keyCode: KeyCode.tab, modifiers: .control)
         func recorder(withSystemShortcut keyCode: UInt32) -> ShortcutRecorder {
             var system = ShortcutRecorder.System()
+            system.replaceable = { [] }
             system.shortcuts = { [KeyCombo(keyCode: keyCode, modifiers: .control)] }
             return ShortcutRecorder(system: system)
         }
@@ -125,21 +132,36 @@ enum SnapshotRunner {
             ("general-changed", general(LoginItem(state: .on), icon: false)),
             ("general-approval", general(LoginItem(state: .needsApproval))),
             ("switcher", switcher()),
-            ("switcher-changed", switcher {
-                $0.shortcut = KeyCombo(keyCode: KeyCode.tab, modifiers: [.control, .option])
+            ("switcher-changed", switcher(withTakeover()) {
+                $0.setShortcut(KeyCombo(keyCode: KeyCode.tab, modifiers: .command), for: .allWindows)
+                $0.setShortcut(KeyCombo(keyCode: 50, modifiers: .option), for: .activeApp)
+                $0.exceptions = [
+                    AppException(bundleID: "com.apple.finder", name: "Finder"),
+                    AppException(bundleID: "com.example.remote", name: "A Remote Desktop With a Long Name", treatment: .turnsShortcutsOff),
+                ]
                 $0.size = .large
                 $0.showDelay = 0
                 $0.filter.showsMinimized = false
             }),
-            ("switcher-recording", switcher(ShortcutRecorder(isRecording: true))),
-            ("switcher-recording-held", switcher(ShortcutRecorder(isRecording: true, held: [.control, .option]))),
-            ("switcher-refused", switcher(ShortcutRecorder(
-                isRecording: true, refusal: "Include ⌘, ⌥ or ⌃. The switcher stays open while you hold it."
+            ("switcher-recording", switcher(ShortcutRecorder(recording: .allWindows))),
+            ("switcher-refused-optional", switcher(ShortcutRecorder(
+                recording: .activeApp, refusal: "⌥⇥ is already used for all windows."
             ))),
-            ("switcher-conflict", switcher(recorder(withSystemShortcut: KeyCode.tab)) { $0.shortcut = controlTab }),
-            ("switcher-contested", switcher(recorder(withSystemShortcut: KeyCode.leftArrow)) { $0.shortcut = controlTab }),
+            ("switcher-recording-held", switcher(ShortcutRecorder(recording: .allWindows, held: [.control, .option]))),
+            ("switcher-refused", switcher(ShortcutRecorder(
+                recording: .allWindows, refusal: "Include ⌘, ⌥ or ⌃. The switcher stays open while you hold it."
+            ))),
+            ("switcher-conflict", switcher(recorder(withSystemShortcut: KeyCode.tab)) { $0.setShortcut(controlTab, for: .allWindows) }),
+            ("switcher-contested", switcher(recorder(withSystemShortcut: KeyCode.leftArrow)) { $0.setShortcut(controlTab, for: .allWindows) }),
+            ("switcher-off", switcher(recorderWhileOff())),
             ("switcher-small-display", switcher(maximumHeight: 420)),
         ]
+    }
+
+    private static func recorderWhileOff() -> ShortcutRecorder {
+        let recorder = ShortcutRecorder()
+        recorder.offReason = { "⌥⇥ is not available. Choose another shortcut for all windows." }
+        return recorder
     }
 
     /// The whole window with its tabs, at each category.

@@ -43,8 +43,22 @@ Walk these as a user. *Caught* notes record real failures; keep them, they are w
 ## Settings
 
 1. Click the shortcut field, press ⌃⇥, let go. → ⌃⇥ opens the switcher, releasing ⌃ switches, ⌥⇥ reaches the app in front. The arrow button brings ⌥⇥ back.
-2. Record ⌘⇥, ⌘Space, ⌘C, ⌥W, plain F5, ⌥⇧⇥. → Each is refused with its own reason, and macOS does nothing meanwhile.
+2. Record ⌘Space, ⌘C, ⌥W, plain F5, ⌥⇧⇥. → Each is refused with its own reason, and macOS does nothing meanwhile.
 3. Start recording, then leave in each way: Escape, a click, another app, ⌘W. → The old shortcut works again, and so do ⌘⇥ and ⌘Space.
 4. Switch each "Windows to Show" off and open the switcher. → Those windows are gone, the rest keep their order.
 5. Hide the icon, quit, open AraUtils. → The settings window appears.
 6. Start at login on, log out and in. → AraUtils runs and shows no window.
+
+## Shortcuts of macOS
+
+After each of these, ⌘⇥ must open the macOS app switcher again.
+
+1. Record ⌘⇥ for all windows. → AraUtils opens with it and the macOS app switcher does not; Escape, ⌘M, ⌘W and ⌘Q act on the switcher. The ↺ button gives ⌘⇥ back.
+2. With ⌘⇥ recorded: quit AraUtils; force quit it in Activity Monitor; switch Accessibility off.
+3. Rebuild and relaunch with ⌘⇥ recorded. → It works in the new copy.
+
+## More shortcuts and exceptions
+
+1. Add a shortcut for the active app, press it in an app with three windows and in one with one window. → Only that app's windows; nothing changes with one.
+2. With two displays, use the one for this screen on each.
+3. Leave an app's windows out, then turn shortcuts off in it instead. → Its windows go; then the shortcuts reach that app, the menu says so, and they work again in the next app.
