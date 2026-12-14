@@ -96,7 +96,7 @@ macOS keeps ⌘⇥ for itself unless it is switched off, and it then stays off a
 
 - **Unit** (`swift test` via `scripts/test.sh`): all pure types, plus the coordinator against fakes. Each OpenSpec scenario that describes logic maps to at least one test.
 - **Snapshot gallery** (`scripts/ux-snapshots.sh`): renders every surface from fixtures to PNG for the `ux-design` skill's screen review. Needs no permissions.
-- **Live check** (`scripts/live-check.sh`): runs the real window adapters, with AraUtils' own permissions, on the windows of a small throwaway app. It also shows the panel with made-up windows and checks that a search takes the keyboard and gives it back. It does not cover real key presses, the pointer or browsers, and needs an unlocked screen. `live-check.sh settings` checks only AraUtils' own window: Dock, switcher, hiding, every page.
+- **Live check** (`scripts/live-check.sh`): runs the real window adapters, with AraUtils' own permissions, on the windows of a small throwaway app. It also shows the panel with made-up windows and checks that a search takes the keyboard and gives it back. It does not cover real key presses, the pointer or browsers, and needs an unlocked screen. `live-check.sh settings` checks only AraUtils' own window: Dock, switcher, hiding, every page. `live-check.sh search` checks only the panel while searching.
 - **Live**: the Accessibility, focus and capture adapters can only be verified in a running, permitted app. Each change's `ux-review.md` records what was verified live.
 
 ## Build and signing

@@ -33,6 +33,8 @@ enum LiveCheck {
 
     /// Only the part about AraUtils' own windows, which needs no test app.
     static let settingsOnly = "settings"
+    /// Only the panel while searching, with made-up windows.
+    static let searchOnly = "search"
 
     private static func checks() async {
         print("AraUtils live check")
@@ -41,6 +43,7 @@ enum LiveCheck {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         guard session?["CGSSessionScreenIsLocked"] as? Bool != true else { return report(false, "The screen is unlocked") }
         if CommandLine.arguments.contains(settingsOnly) { return await checkSettingsWindow() }
+        if CommandLine.arguments.contains(searchOnly) { return await checkSearchPanel() }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: testApp).first else {
             return report(false, "The test app is running")
         }
@@ -100,6 +103,7 @@ enum LiveCheck {
         let changed = await wait { tabs() == ["Tab 2"] }
         try? await Task.sleep(for: .seconds(0.5))
         report(changed != nil && tabs() == ["Tab 2"], "It still is after changing tabs, with the new title", changed)
+        if tabs() != ["Tab 2"] { print("  – listed: \(tabs())") }
         await expect("Minimises it", .minimize, on: "Tab 2") { window("Tab 2")?.isMinimized == true }
         report(tabs() == ["Tab 2"], "It is one window while minimised")
         await expect("Restores it", .minimize, on: "Tab 2") { window("Tab 2")?.isMinimized == false }
@@ -182,7 +186,7 @@ enum LiveCheck {
         panel.onConfirm = { commands.append("confirm") }
         panel.onMoveRows = { commands.append("rows \($0)") }
         panel.onCancel = { commands.append("cancel") }
-        let before = front()
+        let before = front(), menuBar = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
 
         panel.present(items: windows, selection: 1, thumbnails: nil)
         await pause(0.1)
@@ -191,10 +195,11 @@ enum LiveCheck {
         panel.beginSearch(held: .option, includesTabs: true)
         report(panel.hasKeyboard, "A search does", ProcessInfo.processInfo.systemUptime - start)
         await pause(0.1)
-        report(front() == before && !NSApp.isActive, "The app in front stays the active one")
-        if front() != before || NSApp.isActive {
-            print("  – before \(before ?? 0), now \(front() ?? 0), this process \(ProcessInfo.processInfo.processIdentifier)\(NSApp.isActive ? ", active" : "")")
-        }
+        // Asks macOS: inside this process, AppKit calls the app active whenever a panel has the keyboard.
+        let isSame = front() == before && NSWorkspace.shared.menuBarOwningApplication?.processIdentifier == menuBar
+        let own = NSRunningApplication.current.isActive
+        report(isSame && !own, "The app in front stays the active one")
+        if !isSame || own { print("  – before \(before ?? 0), now \(front() ?? 0), AraUtils active: \(own)") }
         // i n, with ⌥ still held; then ↓ and Return. ⌘Q must not quit this process.
         for (key, flags) in [(CGKeyCode(34), CGEventFlags.maskAlternate), (45, .maskAlternate), (12, .maskCommand), (125, []), (36, [])] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true) else { continue }

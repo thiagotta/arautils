@@ -1,16 +1,16 @@
 # QA: window switcher polish
 
-**Verdict:** Pass with gaps — nothing is known to be broken, but dragging has never been seen with a real drag, and the final code has not been through the live check.
-Build: working tree on 01a8302, 2026-12-14. Reviewed independently; the live check ran before the fixes below, then the screen was locked.
+**Verdict:** Pass with gaps — nothing is known to be broken, but dragging has never been seen with a real drag, and one live check failed once without an explanation (14).
+Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live check was repeated after the fixes below, on the switcher's code of af9b604.
 
 ## Promises
 | What the user expects | Evidence | Result |
 |---|---|---|
-| The Dock's badge shows on the app | Live: text read from the real Dock in 11–19 ms, before the reading was changed for two copies of an app. Simulated: drawing | Not seen together in the panel |
+| The Dock's badge shows on the app | Live: text read from the real Dock in 17–18 ms. Simulated: drawing | Not seen together in the panel |
 | It stays right while the switcher is open | Simulated | Not proven |
-| An app is found after its last window closes, also from the switcher | Live with the test app, before the fix of 2. Simulated: in the same session | Not proven on the final code |
-| Choosing it opens its window | Live with the test app, 71–76 ms | Works |
-| A window with tabs is one tile: changed tab, minimised, hidden | Live with a test app with three tabs | Works; Finder and Safari not seen |
+| An app is found after its last window closes, also from the switcher | Live with the test app. Simulated: in the same session | Works; within one session not seen |
+| Choosing it opens its window | Live with the test app, 62–111 ms | Works |
+| A window with tabs is one tile: changed tab, minimised, hidden | Live with a test app with three tabs | Works, except once (14); Finder and Safari not seen |
 | Open the switcher during a drag, point, let go of ⌥, drop | Simulated: pointing selects | Not proven |
 | Escape closes the switcher and the drag goes on | None | Not proven |
 | Drop a file on a tile to open it | Simulated | Not proven |
@@ -32,7 +32,8 @@ Build: working tree on 01a8302, 2026-12-14. Reviewed independently; the live che
 | 10 | Minor | An app found by a search did not show that it had been hidden. | Updated; test |
 | 11 | Minor | Two running copies of an app both got the badge. | Neither does. Choosing one may still reach the other, as with the Dock |
 | 12 | Minor | VoiceOver said "Badge 1,204". | "1,204 new items"; test |
-| 13 | Gap | Live check: "The app in front stays the active one" failed in two of two full runs, since the test app is brought to the front and quits just before. Suspected: macOS then made the checking process active. | The check runs earlier now and names the app in front; **not run since** |
+| 13 | Gap | Live check: "The app in front stays the active one" failed every time. | The check was wrong. While a panel has the keyboard, AppKit calls its app active inside that app, also for a bare panel without our code. For macOS the app in front stayed active and kept the menu bar. The check asks macOS now, and passes |
+| 14 | Minor, open | Live check: after changing tabs, the list was not just the new tab. Once, in the first of two full runs on the final code; the next step found the new tab, and minimising put it right. | Not explained. Not seen again in 12 calm changes, 25 quick bursts, 20 with constant scanning, 30 under heavy load and one more full run. The check now prints what was listed. Opening the switcher scans again, so a wrong tile should not last |
 
 ## Missing
 A preview of the selected window and a trackpad gesture were on the roadmap for this change and were left out; see the proposal.

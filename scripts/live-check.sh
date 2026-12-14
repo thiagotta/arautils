@@ -3,6 +3,7 @@
 # permissions. Touches no other window. Needs Accessibility to be allowed.
 # The running copy of AraUtils is left alone. `live-check.sh settings` checks AraUtils' own window
 # only; it opens for a few seconds, and pictures of it are left in .build/live-check.
+# `live-check.sh search` checks only the panel while searching.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
