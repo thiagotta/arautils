@@ -16,6 +16,8 @@ final class SwitcherFeature {
     private let thumbnails = ThumbnailService()
     private let screens = ScreenLocator()
     private let tabs = BrowserTabService()
+    private let badges = DockBadges()
+    private let files = FileOpener()
     private let guardian = GuardProcess(executable: GuardProcess.bundled)
     private let takeover: ShortcutTakeover
     private var panel: SwitcherPanelController?
@@ -70,7 +72,7 @@ final class SwitcherFeature {
         )
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actor, screens: screens, tabs: tabs
+            thumbnails: thumbnails, actions: actor, screens: screens, tabs: tabs, badges: badges, files: files
         )
         self.coordinator = coordinator
         applySettings()
@@ -102,9 +104,13 @@ final class SwitcherFeature {
             // Only those the search named.
             self.onAllowTabs?(self.tabs.undecidedBrowsers)
         }
+        panel.onFiles = { [files] urls, answer in files.apps(for: urls, answer) }
+        panel.onDrop = { [weak coordinator] urls, index in coordinator?.dropped(urls, at: index) ?? false }
         panel.onClickOutside = { [weak coordinator] in coordinator?.pointerClickedOutside() }
 
         source.start()
+        // So that the first time the switcher opens it has them, too.
+        badges.refresh { _ in }
         watchFrontApp()
         guard control.start() else {
             stop()

@@ -5,6 +5,9 @@ public struct WindowID: Hashable, Sendable, CustomStringConvertible {
     public let raw: UInt32
     public init(_ raw: UInt32) { self.raw = raw }
     public var description: String { "w\(raw)" }
+
+    /// Stands for an app without windows. The WindowServer does not count up to these numbers.
+    public static func app(_ pid: Int32) -> WindowID { WindowID(1 << 31 | UInt32(bitPattern: pid)) }
 }
 
 /// What an app reported about one of its windows.
@@ -57,7 +60,8 @@ public struct AppFacts: Equatable, Sendable {
 public enum ScanResult: Equatable, Sendable {
     /// `undescribed` holds windows that exist but that the app gave no facts for, with their
     /// Spaces if known (else empty): entries already listed stay, and no new ones are created.
-    case answered([WindowFacts], undescribed: [WindowID: [SpaceID]] = [:])
+    /// Without `isComplete` there may be more windows that nothing is known about.
+    case answered([WindowFacts], undescribed: [WindowID: [SpaceID]] = [:], isComplete: Bool = true)
     case noAnswer
 }
 
@@ -76,6 +80,14 @@ public struct WindowSnapshot: Equatable, Identifiable, Sendable {
     /// Where the window is, or nil when it is on a Space that is showing.
     public var otherSpace: OtherSpace?
     public var bundleID: String?
+    /// This is not a window but a running app that has none to switch to.
+    public private(set) var isApp = false
+
+    /// An app without windows.
+    public init(app: AppFacts) {
+        self.init(id: .app(app.pid), pid: app.pid, appName: app.name, title: "", size: .zero, isAppHidden: app.isHidden, bundleID: app.bundleID)
+        isApp = true
+    }
 
     public init(
         id: WindowID, pid: Int32, appName: String, title: String, size: CGSize = CGSize(width: 800, height: 600),
@@ -117,7 +129,8 @@ public struct WindowSnapshot: Equatable, Identifiable, Sendable {
 
     /// Width divided by height, or nil when the size is unknown.
     public var aspectRatio: CGFloat? {
-        size.width > 0 && size.height > 0 ? size.width / size.height : nil
+        // An app has only its icon to show.
+        isApp ? 1 : size.width > 0 && size.height > 0 ? size.width / size.height : nil
     }
 }
 
@@ -152,8 +165,10 @@ public enum SelectionAnnouncement {
         return (parts + ["Tab in \(tab.browserName)", "\(position) of \(total)"]).joined(separator: ", ")
     }
 
-    public static func text(for window: WindowSnapshot, position: Int, total: Int) -> String {
+    public static func text(for window: WindowSnapshot, badge: String? = nil, position: Int, total: Int) -> String {
         var parts = [window.appName]
+        if let badge { parts.append(DockBadge.spoken(badge)) }
+        if window.isApp { parts.append("App") }
         if window.displayTitle != window.appName { parts.append(window.displayTitle) }
         switch window.state {
         case .minimized: parts.append("Minimized")

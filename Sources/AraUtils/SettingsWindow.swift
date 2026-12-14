@@ -333,6 +333,10 @@ private struct WindowsPage: View {
                 Text("Windows on other desktops")
                 Text("Includes full-screen windows.")
             }
+            Toggle(isOn: $store.switcher.filter.showsAppsWithoutWindows) {
+                Text("Apps without windows")
+                Text("At the end of the list. A search finds them either way.")
+            }
         }
         Section("Appearance") {
             Picker("Size", selection: $store.switcher.size) {

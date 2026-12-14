@@ -45,7 +45,13 @@ public final class SwitcherContentView: NSView {
     private var selection: Int?
     /// nil when thumbnails are off.
     private var thumbnails: [WindowID: CGImage]?
+    /// The badges of apps, by process.
+    private var badges: [Int32: String] = [:]
     private var frames: [CGRect] = []
+    /// What is being dragged over the panel, when it is files.
+    private var dragged: (files: [URL], apps: Set<Int32>) = ([], [])
+    /// Counts drags, so that a late answer about an earlier one is not used.
+    private var dragNumber = 0
     /// The button held down and what it was pressed on. Forgotten when tiles move.
     private var pressed: (button: PointerButton, target: Target)?
     private var clicksIgnoredUntil: TimeInterval = 0
@@ -63,6 +69,10 @@ public final class SwitcherContentView: NSView {
     public var onAction: ((WindowAction, _ index: Int) -> Void)?
     /// A tile was clicked or pressed by assistive technology.
     public var onActivate: ((Int) -> Void)?
+    /// Files are being dragged over the panel: which apps open them?
+    public var onFiles: (([URL], _ answer: @escaping @MainActor (Set<Int32>) -> Void) -> Void)?
+    /// Files were dropped on a tile. Returns whether they are opened.
+    public var onDrop: (([URL], _ index: Int) -> Bool)?
     /// The text in the search field changed.
     public var onSearchText: ((String) -> Void)?
     /// The user wants to allow the browsers in the note.
@@ -103,6 +113,9 @@ public final class SwitcherContentView: NSView {
         searchField.onChange = { [weak self] text in self?.onSearchText?(text) }
         background.contentView.addSubview(searchField)
         background.contentView.addSubview(note)
+
+        // Anything, because pointing at a window selects it whatever is being dragged.
+        registerForDraggedTypes(Self.draggedTypes)
 
         // `mouseMoved`, not `mouseEntered`: the latter fires for a pointer that is merely resting
         // where the panel appears.
@@ -157,12 +170,13 @@ public final class SwitcherContentView: NSView {
 
     private func configureTiles(matches: [SearchResults.WindowMatch] = []) {
         resizePool(to: items.count)
+        let counts = DockBadge.places(badges, among: items)
         for (index, window) in items.enumerated() {
             let tile = tiles[index]
             tile.frame = frames[index]
             tile.configure(
                 window: window, icon: icon(window.pid), showsPictures: thumbnails != nil,
-                thumbnail: thumbnails?[window.id], slotHeight: slotHeight, position: index + 1, total: count,
+                thumbnail: thumbnails?[window.id], slotHeight: slotHeight, position: index + 1, total: count, count: counts[index],
                 caption: matches.indices.contains(index) ? matches[index].caption : nil
             )
             tile.onPress = { [weak self] in self?.onActivate?(index) }
@@ -320,11 +334,24 @@ public final class SwitcherContentView: NSView {
         withoutAnimation { tiles.forEach { $0.isArmed = isArmed } }
     }
 
+    /// Shows these badges on the tiles in place, and on tiles shown later.
+    public func setBadges(_ badges: [Int32: String]) {
+        guard badges != self.badges else { return }
+        self.badges = badges
+        let counts = DockBadge.places(badges, among: items)
+        withoutAnimation {
+            for (index, tile) in tiles.enumerated() {
+                tile.showState(of: items[index], position: index + 1, total: count, count: counts[index])
+            }
+        }
+    }
+
     /// Shows a window's new state in place.
     public func update(_ window: WindowSnapshot, at index: Int) {
         guard items.indices.contains(index), items[index].id == window.id else { return }
         items[index] = window
-        withoutAnimation { tiles[index].showState(of: window, position: index + 1, total: count) }
+        let badge = DockBadge.places(badges, among: items)[index]
+        withoutAnimation { tiles[index].showState(of: window, position: index + 1, total: count, count: badge) }
     }
 
     /// Shows the window controls on one tile only, or on none.
@@ -434,6 +461,68 @@ public final class SwitcherContentView: NSView {
         }
     }
 
+    // MARK: Dragging
+
+    private static let draggedTypes: [NSPasteboard.PasteboardType] = [
+        .fileURL, .URL, .string, .rtf, .rtfd, .html, .tiff, .png, .pdf, .color, .sound, .multipleTextSelection,
+        .init("public.data"), .init("public.item"), .init("public.content"), .init("com.apple.webarchive"),
+    ] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+
+    public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let files = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        dragBegan(files)
+        return draggingUpdated(sender)
+    }
+
+    /// Also called from time to time while the pointer rests, so an answer that came late counts.
+    public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        drag(to: sender.draggingLocation, allowed: sender.draggingSourceOperationMask)
+    }
+
+    public override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragEnded() }
+    public override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
+    public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { drop(at: sender.draggingLocation) }
+
+    func dragBegan(_ files: [URL]) {
+        dragNumber += 1
+        dragged = (files, [])
+        showControls(on: nil)
+        let number = dragNumber
+        guard !files.isEmpty else { return }
+        onFiles?(files) { [weak self] apps in
+            guard let self, self.dragNumber == number else { return }
+            self.dragged.apps = apps
+        }
+    }
+
+    func dragEnded() {
+        dragNumber += 1
+        dragged = ([], [])
+    }
+
+    /// Selects the tile under the pointer, and says what dropping would do there.
+    func drag(to point: NSPoint, allowed: NSDragOperation, time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> NSDragOperation {
+        guard let window, let index = target(at: point)?.tile else { return [] }
+        selectionFollowsPointer = true
+        _ = onPointerMoved?(index, window.convertPoint(toScreen: point))
+        selectionFollowsPointer = false
+        guard takesDrop(index, time) else { return [] }
+        // The app opens the files where they are, whatever this is called; a copy has a + at the
+        // pointer. The modifiers held for the switcher limit what is allowed. Never a move, after
+        // which the source may remove the file.
+        return [.copy, .generic, .link].first(where: allowed.contains) ?? []
+    }
+
+    func drop(at point: NSPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard let index = target(at: point)?.tile, takesDrop(index, time) else { return false }
+        return onDrop?(dragged.files, index) ?? false
+    }
+
+    /// Like clicks, a drop does not count just after a tile has gone and others have closed up.
+    private func takesDrop(_ index: Int, _ time: TimeInterval) -> Bool {
+        time >= clicksIgnoredUntil && items.indices.contains(index) && !dragged.files.isEmpty && dragged.apps.contains(items[index].pid)
+    }
+
     public override func scrollWheel(with event: NSEvent) {
         scrollView.scrollWheel(with: event)
     }
@@ -452,7 +541,8 @@ public final class SwitcherContentView: NSView {
         if let tab = search?.results.tab(at: selection) {
             return SelectionAnnouncement.text(for: tab, position: selection + 1, total: count)
         }
-        return SelectionAnnouncement.text(for: items[selection], position: selection + 1, total: count)
+        let badge = DockBadge.places(badges, among: items)[selection]
+        return SelectionAnnouncement.text(for: items[selection], badge: badge, position: selection + 1, total: count)
     }
 
     func control(at windowPoint: NSPoint) -> WindowAction? { target(at: windowPoint)?.control }

@@ -23,6 +23,8 @@ public final class SwitcherCoordinator {
         public var reversedShiftTabInterval: TimeInterval = 0.05
         /// Which windows are offered, applied when a session opens.
         public var filter = WindowFilter()
+        /// How often the badges are read again while a session is open.
+        public var badgeInterval: TimeInterval = 2
         /// Whether a search also finds browser tabs.
         public var findsTabs = true
         public init() {}
@@ -37,6 +39,8 @@ public final class SwitcherCoordinator {
     private let actions: WindowActing?
     private let screens: ScreenLocating?
     private let tabs: BrowserTabProviding?
+    private let badges: BadgeProviding?
+    private let files: FileOpening?
     /// Changes apply from the next session on.
     public var configuration: Configuration
 
@@ -45,9 +49,14 @@ public final class SwitcherCoordinator {
     /// What the open session is about.
     private var scope = SwitcherScope.allWindows
     private var focusedAtStart: WindowID?
+    /// Apps without windows that only a search finds.
+    private var findableApps: [WindowSnapshot] = []
     private var pressedAt: TimeInterval = 0
     private var showTimer: Cancellable?
     private var pollTimer: Cancellable?
+    private var badgeTimer: Cancellable?
+    /// Whether the user has seen what is selected in this session.
+    private var wasPresented = false
     /// What was asked to go away: one window, or an app with all its windows.
     private enum Departure: Hashable {
         case window(WindowID)
@@ -85,6 +94,7 @@ public final class SwitcherCoordinator {
         catalog: CatalogProviding, presenter: SwitcherPresenting, focuser: WindowFocusing,
         input: SessionInput, scheduler: Scheduling, thumbnails: ThumbnailProviding? = nil,
         actions: WindowActing? = nil, screens: ScreenLocating? = nil, tabs: BrowserTabProviding? = nil,
+        badges: BadgeProviding? = nil, files: FileOpening? = nil,
         configuration: Configuration = Configuration()
     ) {
         self.catalog = catalog
@@ -96,6 +106,8 @@ public final class SwitcherCoordinator {
         self.actions = actions
         self.screens = screens
         self.tabs = tabs
+        self.badges = badges
+        self.files = files
         self.configuration = configuration
     }
 
@@ -133,9 +145,33 @@ public final class SwitcherCoordinator {
     private func prepareSession(_ scope: SwitcherScope, pressedAt: TimeInterval? = nil) {
         self.scope = scope
         items = windows(for: scope)
+        if scope == .allWindows, configuration.filter.showsAppsWithoutWindows {
+            items += catalog.appsWithoutWindows.filter { configuration.filter.admits($0) }
+        }
+        findableApps = []
+        updateFindableApps()
         focusedAtStart = catalog.focusedWindow
+        wasPresented = false
+        // Without any window the app in front comes first, and is where the user is.
+        if let first = items.first, first.isApp, first.pid == catalog.frontmostApp { focusedAtStart = first.id }
         self.pressedAt = min(pressedAt ?? scheduler.now, scheduler.now)
         catalog.requestRefresh()
+    }
+
+    /// Apps that have lost their last window meanwhile can be found, too. One that has opened a
+    /// window since stays, because that window is not part of this session. Returns whether
+    /// anything changed.
+    @discardableResult
+    private func updateFindableApps() -> Bool {
+        guard scope == .allWindows else { return false }
+        let current = catalog.appsWithoutWindows, listed = Set(items.map(\.pid))
+        var apps = current.filter { configuration.filter.admits($0) && !listed.contains($0.pid) }
+        let found = Set(apps.map(\.id))
+        apps += findableApps.filter { !found.contains($0.id) && catalog.isRunning($0.pid) }
+            .map { app in current.first { $0.id == app.id } ?? app }
+        guard apps != findableApps else { return false }
+        findableApps = apps
+        return true
     }
 
     private func triggerInput(_ direction: SwitcherMachine.Direction) -> SwitcherMachine.Input {
@@ -207,6 +243,14 @@ public final class SwitcherCoordinator {
         run(.activate(index))
     }
 
+    /// Files were dropped on the tile at `index`. Returns whether they go anywhere.
+    public func dropped(_ urls: [URL], at index: Int) -> Bool {
+        guard machine.phase == .visible, let files, let window = window(at: index), !urls.isEmpty else { return false }
+        run(.cancel)
+        files.open(urls, in: window.pid)
+        return true
+    }
+
     /// A click landed outside the panel.
     public func pointerClickedOutside() {
         guard machine.phase == .visible else { return }
@@ -238,7 +282,9 @@ public final class SwitcherCoordinator {
         guard machine.isOpen else { return }
         let selected = machine.selection.flatMap(window(at:))?.id
         var hasRemoved = false
-        for index in items.indices.reversed() where !alive.contains(items[index].id) {
+        // An app keeps its place while it runs, even if it opens a window now.
+        func isGone(_ item: WindowSnapshot) -> Bool { item.isApp ? !catalog.isRunning(item.pid) : !alive.contains(item.id) }
+        for index in items.indices.reversed() where isGone(items[index]) {
             let window = items.remove(at: index)
             leaving.removeValue(forKey: .window(window.id))?.cancel()
             if !items.contains(where: { $0.pid == window.pid }) { leaving.removeValue(forKey: .app(window.pid))?.cancel() }
@@ -247,7 +293,7 @@ public final class SwitcherCoordinator {
             guard search == nil else { continue }
             run(.itemRemoved(at: index, asked: asked.contains(.window(window.id)) || asked.contains(.app(window.pid))))
         }
-        let latest = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let latest = Dictionary((current + catalog.appsWithoutWindows).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for index in items.indices {
             guard let window = latest[items[index].id] else { continue }
             var item = items[index]
@@ -264,7 +310,10 @@ public final class SwitcherCoordinator {
                 presenter.update(item, at: index)
             }
         }
-        if hasRemoved, search != nil { updateResults(keepsSelection: true, afterRemoval: true) }
+        let hasFewerApps = findableApps.contains(where: isGone)
+        if updateFindableApps() || hasRemoved, search != nil {
+            updateResults(keepsSelection: true, afterRemoval: hasRemoved || hasFewerApps)
+        }
     }
 
     // MARK: Search
@@ -334,7 +383,7 @@ public final class SwitcherCoordinator {
 
     private func updateResults(keepsSelection: Bool, afterRemoval: Bool = false) {
         guard let search else { return }
-        let results = WindowSearch.run(search.query, windows: items, tabs: findableTabs(search.tabs))
+        let results = WindowSearch.run(search.query, windows: items, apps: findableApps, tabs: findableTabs(search.tabs))
         guard results != search.results else { return }
         let previous = machine.selection
         var selection: Int?
@@ -379,7 +428,8 @@ public final class SwitcherCoordinator {
 
     private func focus(_ target: WindowSnapshot) {
         // Committing to the window that already has focus must change nothing.
-        guard target.id != focusedAtStart || target.isMinimized || target.isAppHidden || target.otherSpace != nil else { return }
+        // An app in front without a window can still be asked for one, but not by a blind tap.
+        guard target.id != focusedAtStart || target.isApp && wasPresented || target.isMinimized || target.isAppHidden || target.otherSpace != nil else { return }
         let span = PerfSpan("switcher.commit")
         focuser.focus(target)
         span.end()
@@ -404,8 +454,13 @@ public final class SwitcherCoordinator {
             let remaining = max(0, configuration.showDelay - (scheduler.now - pressedAt))
             showTimer = scheduler.after(remaining) { [weak self] in self?.run(.showDelayElapsed) }
             pollTimer = scheduler.every(configuration.holdPollInterval) { [weak self] in self?.checkHold() }
+            refreshBadges()
+            if badges != nil {
+                badgeTimer = scheduler.every(configuration.badgeInterval) { [weak self] in self?.refreshBadges() }
+            }
 
         case .present(let selection):
+            wasPresented = true
             let span = PerfSpan("switcher.present")
             let provider = thumbnails.flatMap { $0.isEnabled ? $0 : nil }
             let cached = provider.map { provider in
@@ -413,6 +468,7 @@ public final class SwitcherCoordinator {
                     images[window.id] = provider.cached(for: window.id)
                 }
             }
+            presenter.setBadges(badges?.badges ?? [:])
             presenter.present(items: items, selection: selection, thumbnails: cached)
             span.end()
             if let provider { refreshThumbnails(from: provider, around: selection ?? 0) }
@@ -455,12 +511,15 @@ public final class SwitcherCoordinator {
             pollTimer?.cancel()
             showTimer = nil
             pollTimer = nil
+            badgeTimer?.cancel()
+            badgeTimer = nil
             thumbnails?.cancelRefresh()
             if search != nil { tabs?.cancelLoading() }
             search = nil
             presenter.dismiss()
             input.sessionDidEnd()
             items = []
+            findableApps = []
             focusedAtStart = nil
         }
     }
@@ -520,7 +579,7 @@ public final class SwitcherCoordinator {
     /// whatever image they had.
     private func refreshThumbnails(from provider: ThumbnailProviding, around selection: Int) {
         let wanted = items.enumerated()
-            .filter { !$0.element.isMinimized && !$0.element.isAppHidden && $0.element.otherSpace == nil }
+            .filter { !$0.element.isApp && !$0.element.isMinimized && !$0.element.isAppHidden && $0.element.otherSpace == nil }
             .sorted { abs($0.offset - selection) < abs($1.offset - selection) }
             .map(\.element)
         guard !wanted.isEmpty else { return }
@@ -531,6 +590,14 @@ public final class SwitcherCoordinator {
             let span = PerfSpan("switcher.thumbnail")
             self.presenter.setThumbnail(image, for: id)
             span.end()
+        }
+    }
+
+    private func refreshBadges() {
+        let session = sessionNumber
+        badges?.refresh { [weak self] badges in
+            guard let self, self.sessionNumber == session, self.machine.phase == .visible else { return }
+            self.presenter.setBadges(badges)
         }
     }
 

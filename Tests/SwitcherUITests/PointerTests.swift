@@ -104,3 +104,81 @@ import Testing
         #expect(f.log.isEmpty)
     }
 }
+
+@MainActor @Suite struct DragTests {
+    @MainActor private final class Dragging {
+        let view = SwitcherContentView(backgroundStyle: .opaque, icon: { _ in nil })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: .borderless, backing: .buffered, defer: true)
+        var selected: [Int] = [], dropped: [String] = [], asked = 0
+        var answer: (@MainActor (Set<Int32>) -> Void)?
+        let file = URL(fileURLWithPath: "/tmp/a.png")
+
+        init() {
+            let windows = (1...2).map { WindowSnapshot(id: WindowID(UInt32($0)), pid: Int32($0), appName: "App", title: "W\($0)") }
+            window.contentView = view
+            view.show(items: windows + [WindowSnapshot(app: AppFacts(pid: 3, name: "Notes"))], selection: 0, visibleSize: CGSize(width: 1400, height: 800))
+            view.onPointerMoved = { [weak self] index, _ in
+                self?.selected.append(index)
+                return true
+            }
+            view.onFiles = { [weak self] _, answer in
+                self?.asked += 1
+                self?.answer = answer
+            }
+            view.onDrop = { [weak self] files, index in
+                self?.dropped.append("\(files.map(\.lastPathComponent)) \(index)")
+                return true
+            }
+        }
+    }
+
+    @Test func pointingSelectsWhateverIsDragged() {
+        let d = Dragging()
+        d.view.dragBegan([])
+        #expect(d.view.drag(to: d.view.center(ofTile: 1), allowed: .copy) == [])
+        #expect(d.selected == [1] && d.asked == 0)
+        #expect(!d.view.drop(at: d.view.center(ofTile: 1)) && d.dropped.isEmpty)
+    }
+
+    @Test func filesCanOnlyBeDroppedWhereTheyOpen() {
+        let d = Dragging()
+        d.view.dragBegan([d.file])
+        #expect(d.view.drag(to: d.view.center(ofTile: 1), allowed: .every) == [], "not known yet")
+        d.answer?([2, 3])
+        #expect(d.view.drag(to: d.view.center(ofTile: 1), allowed: .every) == .copy)
+        #expect(d.view.drag(to: d.view.center(ofTile: 0), allowed: .every) == [])
+        #expect(d.view.drag(to: NSPoint(x: 1, y: 1), allowed: .every) == [])
+        #expect(!d.view.drop(at: d.view.center(ofTile: 0)) && d.view.drop(at: d.view.center(ofTile: 2)))
+        #expect(d.dropped == ["[\"a.png\"] 2"])
+    }
+
+    @Test func anAnswerAboutAnEarlierDragIsNotUsed() {
+        let d = Dragging()
+        d.view.dragBegan([d.file])
+        let late = d.answer
+        d.view.dragEnded()
+        d.view.dragBegan([d.file])
+        late?([1, 2])
+        #expect(d.view.drag(to: d.view.center(ofTile: 1), allowed: .every) == [])
+    }
+
+    @Test func anyModifierOfTheSwitcherAllowsDroppingButNeverAMove() {
+        let d = Dragging()
+        d.view.dragBegan([d.file])
+        d.answer?([2])
+        let point = d.view.center(ofTile: 1)
+        #expect(d.view.drag(to: point, allowed: .link) == .link, "⌃ held")
+        #expect(d.view.drag(to: point, allowed: .generic) == .generic, "⌘ held")
+        #expect(d.view.drag(to: point, allowed: .move) == [])
+    }
+
+    @Test func aDropJustAfterTilesMovedIsIgnored() {
+        let d = Dragging()
+        d.view.dragBegan([d.file])
+        d.answer?([2])
+        d.view.ignoreClicks(until: 20)
+        let point = d.view.center(ofTile: 1)
+        #expect(d.view.drag(to: point, allowed: .copy, time: 19) == [] && !d.view.drop(at: point, time: 19))
+        #expect(d.view.drop(at: point, time: 21))
+    }
+}

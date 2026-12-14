@@ -32,7 +32,7 @@ public enum SwitcherFixtures {
     /// or has not arrived yet.
     public static func thumbnails(for windows: [WindowSnapshot]) -> [WindowID: CGImage] {
         var images: [WindowID: CGImage] = [:]
-        for (index, window) in windows.enumerated() where index % 5 != 4 {
+        for (index, window) in windows.enumerated() where index % 5 != 4 && !window.isApp {
             images[window.id] = drawWindow(size: window.size, variant: index)
         }
         return images
@@ -92,6 +92,14 @@ public enum SwitcherFixtures {
                 isMinimized: index % 7 == 3, isAppHidden: index % 11 == 5, isFullscreen: index % 13 == 8
             )
         }
+    }
+
+    /// What the Dock could say about the apps above: short, a symbol, long and too long.
+    public static let badges: [Int32: String] = [0: "!", 1: "3", 3: "12", 4: "1204", 5: "Updating"]
+
+    /// Apps that run without a window; they are other ones than those of the first five windows.
+    public static let appsWithoutWindows: [WindowSnapshot] = (5..<apps.count).map {
+        WindowSnapshot(app: AppFacts(pid: Int32($0), name: apps[$0].name, isHidden: $0 == 6))
     }
 
     /// Tabs of made-up pages, in the browser that stands at the end of the apps.

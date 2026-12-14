@@ -24,6 +24,8 @@ struct ScanOutput: @unchecked Sendable {
     var undescribed: [WindowID: [SpaceID]] = [:]
     /// Part of the answer is missing for a passing reason; scanning again soon should complete it.
     var isIncomplete = false
+    /// Whether everything was asked and answered, so that no windows means no windows.
+    var isComplete = false
     /// Windows among `undescribed` for which no element was found, and where to resume looking.
     var elementsMissing: Set<WindowID> = []
     var nextElementID: UInt64 = 0
@@ -71,14 +73,20 @@ enum AXScanner {
         switch AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) {
         case .success:
             var facts: [WindowFacts] = []
+            output.isComplete = true
             for element in (value as? [AXUIElement]) ?? [] {
-                guard let id = windowID(of: element), let window = self.facts(for: element, id: id, pid: pid) else { continue }
+                guard let id = windowID(of: element), let window = self.facts(for: element, id: id, pid: pid) else {
+                    // Anything that may be a window; apps also list things that certainly are none.
+                    if (string(element, kAXRoleAttribute) ?? kAXWindowRole) == kAXWindowRole { output.isComplete = false }
+                    continue
+                }
                 facts.append(window)
                 output.elements[id] = AXElement(ref: element)
             }
             output.windows = facts
         case .noValue, .attributeUnsupported:
             output.windows = []
+            output.isComplete = true
         default:
             // Busy, not ready yet, or refusing: this is "no answer", never "no windows".
             return output
@@ -100,6 +108,7 @@ enum AXScanner {
         guard var windows = output.windows else { return }
         guard let sample = SpaceService.census(notBefore: request.time) else {
             // No answer is not "no windows elsewhere": keep everything the app did not mention.
+            output.isComplete = false
             if SpaceService.isSupported {
                 for id in request.known.keys where output.elements[id] == nil { output.undescribed[id] = [] }
                 output.isIncomplete = true
@@ -108,9 +117,16 @@ enum AXScanner {
         }
         output.sample = sample
         let census = sample.census
+        let tabs = WindowReconciler.tabsBehind(windows, census: census, appIsHidden: request.isHidden)
+        windows.removeAll { tabs.contains($0.id) }
+        tabs.forEach { output.elements[$0] = nil }
         for index in windows.indices {
             windows[index].spaces = census.windows[windows[index].id]?.spaces ?? []
         }
+
+        if request.isHidden, WindowReconciler.mayHideMore(
+            pid: request.pid, listed: Set(output.elements.keys), known: Set(request.known.keys), census: census
+        ) { output.isComplete = false }
 
         let wanted = WindowReconciler.lookups(
             pid: request.pid, listed: Set(output.elements.keys), known: Set(request.known.keys), census: census

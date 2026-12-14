@@ -82,3 +82,11 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 4. Hide AraUtils (⌘H), then ⌥⇥. → The switcher appears.
 5. Every page on the smallest display. → No scrolling with ordinary settings. *Caught: one page of five sections.*
 6. Search with the settings open behind another app. → Typing and the way back work as without them.
+
+## Badges, apps and dragging
+
+1. An unread message with two windows of the mail app. → Its first tile has the number the Dock has, the second none. Read it: gone the next time.
+2. Close the last window of an app that keeps running, search for it, Return. → It comes forward with a window. With the setting on, it is at the end of the list, also when the app in front has no window.
+3. A Finder window with three tabs: change the tab, minimise it, hide the Finder. → One tile each time, with the title of the front tab. *Caught: three while minimised.*
+4. Drag a file, hold ⌥, press ⇥, point at a window, let go of ⌥, drop. → It lands in that window. Again with Escape: the switcher goes.
+5. Drop a picture on a tile of Preview, then on one of Calculator. → It opens; nothing happens.

@@ -41,6 +41,7 @@ public struct SwitcherSettings: Equatable, Sendable {
         static let minimized = "switcher.shows.minimized"
         static let hidden = "switcher.shows.hiddenApps"
         static let otherDesktops = "switcher.shows.otherDesktops"
+        static let apps = "switcher.shows.appsWithoutWindows"
         static let size = "switcher.size"
         static let showDelay = "switcher.showDelay"
         static let findsTabs = "switcher.search.browserTabs"
@@ -63,6 +64,7 @@ public struct SwitcherSettings: Equatable, Sendable {
         filter.showsMinimized = value(Key.minimized) as? Bool ?? filter.showsMinimized
         filter.showsHiddenApps = value(Key.hidden) as? Bool ?? filter.showsHiddenApps
         filter.showsOtherDesktops = value(Key.otherDesktops) as? Bool ?? filter.showsOtherDesktops
+        filter.showsAppsWithoutWindows = value(Key.apps) as? Bool ?? filter.showsAppsWithoutWindows
         findsTabs = value(Key.findsTabs) as? Bool ?? findsTabs
         size = (value(Key.size) as? String).flatMap(Size.init) ?? size
         if let delay = value(Key.showDelay) as? Double, let known = Self.showDelays.first(where: { abs($0 - delay) < 0.001 }) {
@@ -74,7 +76,7 @@ public struct SwitcherSettings: Equatable, Sendable {
         var values: [String: Any] = [
             Key.exceptions: exceptions.map(\.stored), Key.minimized: filter.showsMinimized, Key.hidden: filter.showsHiddenApps,
             Key.otherDesktops: filter.showsOtherDesktops, Key.size: size.rawValue, Key.showDelay: showDelay,
-            Key.findsTabs: findsTabs,
+            Key.findsTabs: findsTabs, Key.apps: filter.showsAppsWithoutWindows,
         ]
         for scope in SwitcherScope.allCases {
             let key = Key.shortcut(scope), shortcut = shortcuts[scope]
@@ -103,6 +105,8 @@ public struct WindowFilter: Equatable, Sendable {
     public var showsHiddenApps = true
     /// Windows on desktops that are not showing, and full-screen windows.
     public var showsOtherDesktops = true
+    /// Apps that run without a window, after the windows. A search finds them in any case.
+    public var showsAppsWithoutWindows = false
     /// Bundle identifiers of apps whose windows are not listed.
     public var leftOutApps: Set<String> = []
 

@@ -19,6 +19,11 @@ public enum WindowAction: Hashable, Sendable, CaseIterable {
         }
     }
 
+    /// What can be done to a window, or to an app that has none.
+    public static func available(for window: WindowSnapshot) -> [WindowAction] {
+        window.isApp ? [.hideApp, .quitApp] : allCases
+    }
+
     /// The action's name for this window, as spoken by VoiceOver and shown in tooltips.
     public func title(for window: WindowSnapshot) -> String {
         switch self {

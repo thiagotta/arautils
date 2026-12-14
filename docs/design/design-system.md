@@ -28,6 +28,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Token | Size / weight | Use |
 |---|---|---|
 | `type.tileTitle` | 12 medium | tile label |
+| `type.count` | 10 semibold, monospaced digits, white | badge of an app |
 | `type.desktopNumber` | 11 bold, monospaced digits, white | number in the desktop badge |
 | `type.search` | 17 regular | search field |
 | `type.section` | 11 semibold, secondary colour | heading among results |
@@ -49,6 +50,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Window controls | `systemRed`, `systemYellow`, `systemGreen`, with black symbols at 70% |
 | Brand | `#2748C4`, the blue of the app icon; same in light and dark |
 | Desktop badge fill | brand |
+| App badge fill (`color.countFill`) | `systemRed` |
 | Hover fill | `labelColor` at 8% |
 | Field fill | `labelColor` at 8% |
 | Thumbnail placeholder fill | `labelColor` at 6% |
@@ -91,6 +93,10 @@ The slot heights are tried from the largest down until everything fits. The user
 State badges sit in the slot's top-leading corner: `minus` (minimised), `eye.slash` (app hidden), `arrow.up.left.and.arrow.down.right` (full screen); 18 pt capsule in the badge fill. The fill does not follow the system appearance, because the thumbnail beneath it doesn't either.
 
 The desktop badge sits in the slot's top-trailing corner, its top level with the state badge: a small screen on a stand, 20 pt high and at least 23 pt wide, in the desktop badge fill with the badge outline, and the desktop's number in it. It appears only for windows on another ordinary desktop. Pointing at it and VoiceOver say "Desktop 2".
+
+The app badge, the one the Dock shows, sits on the top-right corner of the app icon and 4 pt beyond it: a capsule 16 pt high and at least as wide, with the badge outline. It grows to the left, over the icon, so it never reaches the title. At most four characters; larger numbers are "999+", other long texts "•". Only the first tile of an app has it.
+
+An app without windows has its icon in the middle of the slot whether or not pictures are on, its name below in the secondary colour, the narrowest slot, and no window controls.
 
 Window controls replace the state badge on the tile the pointer was moved onto: close, minimise, full screen, as 18 pt circles `space.xs` apart, in the order and colours of a window's own buttons. The desktop badge makes way if it does not fit beside them.
 

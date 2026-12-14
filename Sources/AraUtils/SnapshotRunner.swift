@@ -34,6 +34,8 @@ enum SnapshotRunner {
             ("spaces-five", 5, 1, true), ("spaces-fourteen", 14, 9, true), ("spaces-forty", 40, 22, true),
             ("spaces-icons", 14, 1, false),
             ("controls-five", 5, 1, true), ("controls-spaces-five", 5, 2, true), ("acted-five", 5, 1, true),
+            ("badges-five", 5, 1, true), ("badges-fourteen", 14, 9, true), ("badges-forty", 40, 22, true), ("badges-icons", 5, 1, false),
+            ("apps-five", 5, 5, true), ("apps-icons", 5, 5, false), ("controls-apps-five", 5, 5, true),
             ("small-five", 5, 1, true), ("large-five", 5, 1, true), ("large-fourteen", 14, 9, true),
         ]
         // Icon Services loads artwork lazily; draw every fixture icon once so no snapshot catches
@@ -54,6 +56,7 @@ enum SnapshotRunner {
                 if render(
                     count: item.count, selection: item.selection, thumbnails: item.thumbnails,
                     severalDesktops: item.name.contains("spaces"),
+                    showsBadges: item.name.contains("badges") || item.name.contains("apps"), addsApps: item.name.contains("apps"),
                     showsControls: item.name.hasPrefix("controls"), isArmed: !item.name.hasPrefix("acted"),
                     size: item.name.hasPrefix("small") ? .small : item.name.hasPrefix("large") ? .large : .medium, appearance: appearance, to: url) {
                     print(url.path)
@@ -122,7 +125,7 @@ enum SnapshotRunner {
     private static let searches: [(name: String, query: String, count: Int, pictures: Bool, undecided: [String])] = [
         ("start-one", "", 1, true, []), ("start", "", 5, true, []), ("start-many", "", 40, true, ["Safari"]),
         ("start-none", "", 0, true, []), ("windows", "in", 14, true, []), ("both", "report", 14, true, ["Safari", "Google Chrome"]),
-        ("tabs", "example", 14, true, []), ("icons", "re", 14, false, []), ("many", "a", 40, true, []), ("nothing", "xyzzy", 14, true, ["Safari"]),
+        ("tabs", "example", 14, true, []), ("icons", "re", 14, false, []), ("apps", "m", 5, true, []), ("many", "a", 40, true, []), ("nothing", "xyzzy", 14, true, ["Safari"]),
     ]
 
     private static func settingsStates() -> [(String, AnyView)] {
@@ -335,10 +338,17 @@ enum SnapshotRunner {
     }
 
     private static func render(count: Int, selection: Int?, thumbnails: Bool, severalDesktops: Bool = false,
-        showsControls: Bool = false, isArmed: Bool = true, size tileSize: SwitcherSettings.Size = .medium,
+        showsBadges: Bool = false, addsApps: Bool = false, showsControls: Bool = false, isArmed: Bool = true, size tileSize: SwitcherSettings.Size = .medium,
         search: (query: String, undecided: [String])? = nil, appearance: NSAppearance, to url: URL) -> Bool {
         let content = SwitcherContentView(backgroundStyle: .opaque, metrics: TileMetrics(size: tileSize), icon: SwitcherFixtures.icon)
-        let windows = severalDesktops ? SwitcherFixtures.windowsOnSeveralDesktops(count) : SwitcherFixtures.windows(count)
+        var windows = severalDesktops ? SwitcherFixtures.windowsOnSeveralDesktops(count) : SwitcherFixtures.windows(count)
+        if addsApps { windows += SwitcherFixtures.appsWithoutWindows }
+        if showsBadges {
+            content.setBadges(SwitcherFixtures.badges)
+        } else if severalDesktops, showsControls {
+            // The README's picture, with the one badge everybody knows.
+            content.setBadges([1: "3"])
+        }
         var size = content.show(
             items: windows, selection: selection,
             thumbnails: thumbnails ? SwitcherFixtures.thumbnails(for: windows) : nil, visibleSize: screen
@@ -347,7 +357,7 @@ enum SnapshotRunner {
         if let search {
             size = content.beginSearch(includesTabs: true, maximumHeight: (screen.height + size.height) / 2 + content.searchFieldSpace - screen.height * 0.1)
             if !search.query.isEmpty {
-                let results = WindowSearch.run(search.query, windows: windows, tabs: SwitcherFixtures.tabs)
+                let results = WindowSearch.run(search.query, windows: windows, apps: count < 6 ? SwitcherFixtures.appsWithoutWindows : [], tabs: SwitcherFixtures.tabs)
                 content.setSearchText(search.query)
                 size = content.show(results, selection: results.best)
             }

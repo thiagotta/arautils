@@ -67,6 +67,8 @@ public final class AXWindowSource: CatalogProviding {
     public var orderedWindows: [WindowSnapshot] { catalog.ordered }
     public var focusedWindow: WindowID? { catalog.focusedWindow }
     public var frontmostApp: Int32? { frontmostPID }
+    public var appsWithoutWindows: [WindowSnapshot] { catalog.appsWithoutWindows }
+    public func isRunning(_ pid: Int32) -> Bool { catalog.isRunning(pid) }
 
     public func requestRefresh() {
         let now = ProcessInfo.processInfo.systemUptime
@@ -145,6 +147,7 @@ public final class AXWindowSource: CatalogProviding {
 
         catalog.apply(.seedOrder(Self.onScreenWindowOrder()))
         frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let frontmostPID { catalog.apply(.appActivated(pid: frontmostPID)) }
 
         let center = NSWorkspace.shared.notificationCenter
         func observe(_ name: Notification.Name, _ handler: @escaping @MainActor (AXWindowSource, NSRunningApplication) -> Void) {
@@ -231,6 +234,7 @@ public final class AXWindowSource: CatalogProviding {
         frontmostPID = pid
         // Until the newly active app names its focused window, no listed window has focus.
         var changed = catalog.apply(.focusLeftCatalog)
+        changed = catalog.apply(.appActivated(pid: pid)) || changed
         if pid == Self.ownPID { changed = applyOwnWindows() || changed }
         syncApps()
         scheduleScan(pid, after: 0)
@@ -306,7 +310,7 @@ public final class AXWindowSource: CatalogProviding {
                 layoutTime = sample.time
                 changed = catalog.apply(.spacesChanged(sample.census.layout))
             }
-            changed = catalog.apply(.appScanned(pid: pid, .answered(windows, undescribed: output.undescribed))) || changed
+            changed = catalog.apply(.appScanned(pid: pid, .answered(windows, undescribed: output.undescribed, isComplete: output.isComplete))) || changed
             noteSearch(tracked, pid, output)
             if pid == frontmostPID, let focused = output.focused, catalog.contains(focused) {
                 changed = catalog.apply(.windowFocused(focused)) || changed

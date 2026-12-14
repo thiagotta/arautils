@@ -90,6 +90,46 @@ enum LiveCheck {
         }
         defer { NSWorkspace.shared.notificationCenter.removeObserver(token) }
 
+        func tell(_ name: String) {
+            DistributedNotificationCenter.default().postNotificationName(.init(testApp + "." + name), object: nil, userInfo: nil, deliverImmediately: true)
+        }
+        func tabs() -> [String] { source.orderedWindows.filter { $0.pid == pid && $0.title.hasPrefix("Tab ") }.map(\.title) }
+        step = "tabs"
+        report(await wait { tabs() == ["Tab 1"] } != nil, "A window with three tabs is one window")
+        tell("nextTab")
+        let changed = await wait { tabs() == ["Tab 2"] }
+        try? await Task.sleep(for: .seconds(0.5))
+        report(changed != nil && tabs() == ["Tab 2"], "It still is after changing tabs, with the new title", changed)
+        await expect("Minimises it", .minimize, on: "Tab 2") { window("Tab 2")?.isMinimized == true }
+        report(tabs() == ["Tab 2"], "It is one window while minimised")
+        await expect("Restores it", .minimize, on: "Tab 2") { window("Tab 2")?.isMinimized == false }
+        report(tabs() == ["Tab 2"], "And afterwards")
+        await expect("Hides its app", .hideApp, on: "Tab 2") { window("Tab 2")?.isAppHidden == true }
+        try? await Task.sleep(for: .seconds(0.5))
+        report(tabs() == ["Tab 2"], "It is one window while hidden")
+        await expect("Shows it again", .hideApp, on: "Tab 2") { window("Tab 2")?.isAppHidden == false }
+
+        step = "badge"
+        let badges = DockBadges()
+        func readBadge() async -> String?? {
+            await withCheckedContinuation { done in
+                var isDone = false
+                func finish(_ value: String??) {
+                    guard !isDone else { return }
+                    isDone = true
+                    done.resume(returning: value)
+                }
+                badges.refresh { finish(.some($0[pid])) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish(nil) }
+            }
+        }
+        let readingStarted = ProcessInfo.processInfo.systemUptime
+        let without = await readBadge()
+        report(without == .some(nil), "Reads the Dock, where the test app has no badge", ProcessInfo.processInfo.systemUptime - readingStarted)
+        tell("badge")
+        try? await Task.sleep(for: .seconds(0.5))
+        report(await readBadge() == .some("7"), "Reads the badge it has now")
+
         await expect("Minimises a window", .minimize, on: "Plain") { window("Plain")?.isMinimized == true }
         await expect("Restores it", .minimize, on: "Plain") { window("Plain")?.isMinimized == false }
         await expect("Hides the app", .hideApp, on: "Plain") { window("Plain")?.isAppHidden == true }
@@ -109,9 +149,22 @@ enum LiveCheck {
             print("  – \(arrival.pid == pid ? "The test app" : "Another app") came to the front during: \(arrival.step); last click or key \(Int(arrival.sinceInput * 1000)) ms before")
         }
 
-        await expect("Quits the app", .quitApp, on: "Plain") { app.isTerminated && window("Plain") == nil }
-        source.stop()
+        // Before the test app comes to the front: when it quits there, macOS picks the next app.
         await checkSearchPanel()
+
+        step = "reopening"
+        tell("closeAll")
+        func withoutWindows() -> WindowSnapshot? { source.appsWithoutWindows.first { $0.pid == pid } }
+        let closed = await wait { withoutWindows() != nil }
+        report(closed != nil && !source.orderedWindows.contains { $0.pid == pid }, "Without its windows it is listed as an app", closed)
+        if let target = withoutWindows() {
+            WindowFocuser(element: { source.element(for: $0) }).focus(target)
+            let opened = await wait { window("Reopened") != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+            report(opened != nil && withoutWindows() == nil, "Choosing it brings it forward with a window", opened)
+        }
+
+        await expect("Quits the app", .quitApp, on: "Reopened") { app.isTerminated && window("Reopened") == nil }
+        source.stop()
         await checkSettingsWindow()
         checkGuard()
     }
@@ -139,6 +192,9 @@ enum LiveCheck {
         report(panel.hasKeyboard, "A search does", ProcessInfo.processInfo.systemUptime - start)
         await pause(0.1)
         report(front() == before && !NSApp.isActive, "The app in front stays the active one")
+        if front() != before || NSApp.isActive {
+            print("  – before \(before ?? 0), now \(front() ?? 0), this process \(ProcessInfo.processInfo.processIdentifier)\(NSApp.isActive ? ", active" : "")")
+        }
         // i n, with ⌥ still held; then ↓ and Return. ⌘Q must not quit this process.
         for (key, flags) in [(CGKeyCode(34), CGEventFlags.maskAlternate), (45, .maskAlternate), (12, .maskCommand), (125, []), (36, [])] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true) else { continue }

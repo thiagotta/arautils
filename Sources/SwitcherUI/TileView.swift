@@ -7,6 +7,7 @@ import SwitcherCore
 /// With pictures on: the window's thumbnail, or a faint placeholder until there is one; the app's
 /// icon over its bottom-left corner; and the title beside the icon. With pictures off: the icon in
 /// the middle of the slot and the title below. A state badge and the desktop sit at the top.
+/// An app without windows looks the same either way: its icon in the middle and its name below.
 @MainActor
 final class TileView: NSView {
     private let slot = NSView()
@@ -16,6 +17,7 @@ final class TileView: NSView {
     private let badge = BadgeView()
     let desktopBadge = DesktopBadgeView()
     private let controls = WindowControlsView()
+    let countBadge = CountBadgeView()
     let cornerIcon = NSImageView()
     let label = NSTextField(labelWithString: "")
     private var slotHeight: CGFloat = 112
@@ -41,10 +43,15 @@ final class TileView: NSView {
     /// Whether windows are shown with pictures at all.
     private var showsPictures = false
 
+    /// Whether this stands for an app without windows.
+    private var isApp = false
+
+    private var iconIsInCorner: Bool { showsPictures && !isApp }
+
     private func showPlaceholder() {
-        slotIcon.isHidden = showsPictures
-        cornerIcon.isHidden = !showsPictures
-        placeholder.isHidden = !showsPictures || thumbnail != nil
+        slotIcon.isHidden = iconIsInCorner
+        cornerIcon.isHidden = !iconIsInCorner
+        placeholder.isHidden = !iconIsInCorner || thumbnail != nil
     }
 
     var isSelected = false {
@@ -60,15 +67,20 @@ final class TileView: NSView {
     var showsControls = false {
         didSet {
             guard showsControls != oldValue else { return }
-            controls.isHidden = !showsControls
-            badge.alphaValue = showsControls ? 0 : 1
-            needsLayout = true
+            showControls()
         }
+    }
+
+    private func showControls() {
+        let isShowing = showsControls && !isApp
+        controls.isHidden = !isShowing
+        badge.alphaValue = isShowing ? 0 : 1
+        needsLayout = true
     }
 
     /// The button at a point in the tile's coordinates, if the buttons are showing.
     func control(at point: NSPoint) -> WindowAction? {
-        showsControls ? controls.action(at: controls.convert(point, from: self)) : nil
+        showsControls && !isApp ? controls.action(at: controls.convert(point, from: self)) : nil
     }
 
     override init(frame: NSRect) {
@@ -99,6 +111,7 @@ final class TileView: NSView {
 
         cornerIcon.imageScaling = .scaleProportionallyUpOrDown
         addSubview(cornerIcon)
+        addSubview(countBadge)
 
         label.font = Tokens.Typeface.tileTitle
         label.textColor = .labelColor
@@ -125,8 +138,10 @@ final class TileView: NSView {
 
     func configure(
         window: WindowSnapshot, icon: NSImage?, showsPictures: Bool, thumbnail: CGImage?, slotHeight: CGFloat,
-        position: Int, total: Int, caption: (text: String, ranges: [Range<String.Index>])? = nil
+        position: Int, total: Int, count: String? = nil, caption: (text: String, ranges: [Range<String.Index>])? = nil
     ) {
+        isApp = window.isApp
+        showControls()
         self.slotHeight = slotHeight
         self.showsPictures = showsPictures
         self.thumbnail = thumbnail
@@ -135,17 +150,20 @@ final class TileView: NSView {
         cornerIcon.image = icon
         highlighted = caption.flatMap { $0.ranges.isEmpty ? nil : ($0.text, $0.ranges) }
         label.stringValue = window.displayTitle
+        label.textColor = isApp ? .secondaryLabelColor : .labelColor
         desktopBadge.desktop = window.otherDesktop
         toolTip = window.displayTitle == window.appName ? window.appName : "\(window.appName) — \(window.displayTitle)"
-        showState(of: window, position: position, total: total)
+        showState(of: window, position: position, total: total, count: count)
     }
 
     /// Updates what depends on the window's state, which can change while the tile is on screen.
-    func showState(of window: WindowSnapshot, position: Int, total: Int) {
+    /// - Parameter count: the badge of the app in the Dock.
+    func showState(of window: WindowSnapshot, position: Int, total: Int, count: String? = nil) {
         badge.state = window.state
+        countBadge.text = count.map(DockBadge.short)
         controls.target = window
-        setAccessibilityLabel(SelectionAnnouncement.text(for: window, position: position, total: total))
-        setAccessibilityCustomActions(WindowAction.allCases.map { action in
+        setAccessibilityLabel(SelectionAnnouncement.text(for: window, badge: count, position: position, total: total))
+        setAccessibilityCustomActions(WindowAction.available(for: window).map { action in
             NSAccessibilityCustomAction(name: action.title(for: window)) { [weak self] in
                 MainActor.assumeIsolated { self?.onAction?(action) }
                 return true
@@ -171,7 +189,7 @@ final class TileView: NSView {
         controls.frame = NSRect(
             x: 6, y: badge.frame.minY, width: WindowControlsView.width, height: BadgeView.side
         )
-        let leading = showsControls ? WindowControlsView.width : badge.isHidden ? 0 : BadgeView.side
+        let leading = !controls.isHidden ? WindowControlsView.width : badge.isHidden ? 0 : BadgeView.side
         let room = slot.bounds.width - 12 - (leading > 0 ? leading + Tokens.Space.xs : 0)
         let width = desktopBadge.width
         desktopBadge.alphaValue = width <= room ? 1 : 0
@@ -184,7 +202,13 @@ final class TileView: NSView {
         let cornerSide = Self.cornerIconSide(forSlotHeight: slotHeight)
         // Icons have a transparent margin, so this lines up with the slot's edge and the text.
         cornerIcon.frame = NSRect(x: pad - 2, y: rowY + rowHeight + 2 - cornerSide, width: cornerSide, height: cornerSide)
-        let labelX = showsPictures ? cornerIcon.frame.maxX + Tokens.Space.xs : pad
+        let labelX = iconIsInCorner ? cornerIcon.frame.maxX + Tokens.Space.xs : pad
+        // The slot is not flipped and the tile is; the icon is in the middle, so that is the same.
+        let icon = iconIsInCorner ? cornerIcon.frame : slotIcon.frame.offsetBy(dx: pad, dy: pad)
+        // It grows over the icon, so that it never reaches the title.
+        countBadge.frame = NSRect(
+            x: icon.maxX + 4 - countBadge.width, y: icon.minY - 4, width: countBadge.width, height: CountBadgeView.height
+        )
         let textHeight = ceil(label.intrinsicContentSize.height)
         label.frame = NSRect(
             x: labelX, y: rowY + ((rowHeight - textHeight) / 2).rounded(),
@@ -324,6 +348,47 @@ final class BadgeView: NSView {
         symbol.image = NSImage(systemSymbolName: name, accessibilityDescription: description)
         toolTip = description
         isHidden = false
+    }
+}
+
+/// The badge an app has in the Dock: a red capsule with a number or a few characters.
+@MainActor
+final class CountBadgeView: NSView {
+    static let height: CGFloat = 16
+
+    /// What it says, or nil to show nothing.
+    var text: String? {
+        didSet {
+            isHidden = text == nil
+            if text != oldValue { needsDisplay = true }
+        }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private var label: NSAttributedString {
+        NSAttributedString(string: text ?? "", attributes: [.font: Tokens.Typeface.count, .foregroundColor: NSColor.white])
+    }
+
+    var width: CGFloat { text == nil ? 0 : max(Self.height, ceil(label.size().width) + 8) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard text != nil else { return }
+        let area = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let shape = NSBezierPath(roundedRect: area, xRadius: area.height / 2, yRadius: area.height / 2)
+        Tokens.Color.countFill.setFill()
+        shape.fill()
+        Tokens.Color.badgeOutline.setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+        let size = label.size()
+        label.draw(at: NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2))
     }
 }
 

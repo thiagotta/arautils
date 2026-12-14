@@ -7,6 +7,8 @@ public struct WindowCatalog: Sendable {
     public enum Event: Sendable {
         /// An app appeared or its facts (such as hidden) changed.
         case appUpdated(AppFacts)
+        /// The user went to an app.
+        case appActivated(pid: Int32)
         /// An app quit.
         case appRemoved(pid: Int32)
         /// An app was asked for its windows.
@@ -29,6 +31,9 @@ public struct WindowCatalog: Sendable {
 
     private var apps: [Int32: AppFacts] = [:]
     private var entries: [WindowID: Entry] = [:]
+    /// Apps that have no window to switch to, according to the last complete answer.
+    private var withoutWindows: Set<Int32> = []
+    private var appStamps: [Int32: UInt64] = [:]
     private var seedRank: [WindowID: Int] = [:]
     private var spaces = SpaceLayout()
     private var focusClock: UInt64 = 0
@@ -50,7 +55,14 @@ public struct WindowCatalog: Sendable {
             apps[app.pid] = app
             return true
 
+        case .appActivated(let pid):
+            focusClock += 1
+            appStamps[pid] = focusClock
+            return withoutWindows.contains(pid)
+
         case .appRemoved(let pid):
+            withoutWindows.remove(pid)
+            appStamps[pid] = nil
             let hadApp = apps.removeValue(forKey: pid) != nil
             let removed = removeWindows { $0.facts.pid == pid }
             return hadApp || removed
@@ -65,7 +77,7 @@ public struct WindowCatalog: Sendable {
             if let focusedWindow, isElsewhere(focusedWindow) { self.focusedWindow = nil }
             return true
 
-        case .appScanned(let pid, .answered(let reported, let undescribed)):
+        case .appScanned(let pid, .answered(let reported, let undescribed, let isComplete)):
             let admitted = reported.filter { $0.pid == pid && WindowAdmission.admits($0) }
             let admittedIDs = Set(admitted.map(\.id))
             var changed = removeWindows { $0.facts.pid == pid && !admittedIDs.contains($0.facts.id) && undescribed[$0.facts.id] == nil }
@@ -84,6 +96,12 @@ public struct WindowCatalog: Sendable {
                     entries[facts.id] = Entry(facts: facts, focusStamp: nil, discovery: discoveryClock)
                     if pendingFocus == facts.id { markFocused(facts.id) }
                 }
+                changed = true
+            }
+            let hasWindows = !undescribed.isEmpty || entries.values.contains { $0.facts.pid == pid }
+            if hasWindows {
+                withoutWindows.remove(pid)
+            } else if isComplete, withoutWindows.insert(pid).inserted {
                 changed = true
             }
             return changed
@@ -123,6 +141,18 @@ public struct WindowCatalog: Sendable {
             )
         }
     }
+
+    /// Running apps that have no window, the one used last first.
+    public var appsWithoutWindows: [WindowSnapshot] {
+        withoutWindows.compactMap { apps[$0] }
+            .sorted { a, b in
+                let (x, y) = (appStamps[a.pid] ?? 0, appStamps[b.pid] ?? 0)
+                return x == y ? (a.name, a.pid) < (b.name, b.pid) : x > y
+            }
+            .map(WindowSnapshot.init(app:))
+    }
+
+    public func isRunning(_ pid: Int32) -> Bool { apps[pid] != nil }
 
     /// Whether the first window in `ordered` is the one with keyboard focus.
     public var firstHasFocus: Bool {

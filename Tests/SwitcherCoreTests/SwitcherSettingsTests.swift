@@ -22,6 +22,7 @@ import Testing
         settings.filter.showsMinimized = false
         settings.filter.showsHiddenApps = false
         settings.filter.showsOtherDesktops = false
+        settings.filter.showsAppsWithoutWindows = true
         settings.size = .large
         settings.showDelay = 0.3
         #expect(read(settings.stored) == settings)

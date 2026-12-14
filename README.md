@@ -22,10 +22,10 @@
 
 Hold ⌥, press ⇥, let go: you are in the window you wanted. Not just the app, the exact window.
 
-- **Every window, most recent first**, with minimised and hidden ones and those on other desktops.
+- **Every window, most recent first**: minimised, hidden or on another desktop, with its app's badge from the Dock.
 - **Pictures, not guesses.** See each window before you switch to it.
-- **Type to find it.** Windows by name, and browser tabs by title or address.
-- **Tidy up on the way.** Close, minimise, hide or quit from the keyboard or with the pointer.
+- **Type to find it.** Windows and apps by name, and browser tabs by title or address.
+- **Tidy up on the way.** Close, minimise, hide or quit without switching, or take a file along to another window.
 - **Yours to adjust.** Pick the shortcuts, the size and which windows appear.
 
 [All keys and options →](docs/window-switcher.md)

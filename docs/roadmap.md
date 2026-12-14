@@ -15,9 +15,10 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates an
 | 6 | `switcher-shortcuts` | Multiple shortcuts with their own filters (only the current screen, only the active app; for example ⌥` for the current app's windows), per-app exceptions, optional ⌘⇥ takeover with safe restore | Done; confirmed in use |
 | 6a | `switcher-tile-icon` | Larger app icon over the corner of each picture | Done; confirmed in use |
 | 6b | `desktop-badge` | Blue screen with the desktop's number in place of "Desktop 2" | Done; confirmed in use |
-| 7 | `switcher-search` | Type to filter with ranked matches and highlighting, browser tabs included (by title and address) | Built; live checks pending |
-| 7a | `settings-sidebar` | Settings with a sidebar and short pages; Dock icon and a place in the switcher while a window of AraUtils is open; the window comes back after a permission | Built; seen in a live check, not yet confirmed in use |
-| 8 | `switcher-polish` | Windowless apps, tab groups, Dock badges, drag a file onto a tile, selected-window preview, trackpad gesture trigger | Planned |
+| 7 | `switcher-search` | Type to filter with ranked matches and highlighting, browser tabs included (by title and address) | Done; confirmed in use |
+| 7a | `settings-sidebar` | Settings with a sidebar and short pages; Dock icon and a place in the switcher while a window of AraUtils is open; the window comes back after a permission | Done; confirmed in use |
+| 8 | `switcher-polish` | Dock badges, apps without windows (in the search, optionally in the list), one tile per window with macOS tabs, dragging through the switcher and files onto a tile | Built; live check of the final version and dragging pending |
+| 8a | `switcher-extras` | Left over from 8, only if wanted: a large preview of the selected window, opening with a trackpad gesture (needs a private framework and collides with the swipes of macOS) | Open |
 
 ## Screenshot tools
 

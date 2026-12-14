@@ -3,6 +3,7 @@ import AppKit
 /// A small app with windows that nobody minds losing, for scripts/live-check.sh.
 final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var windows: [NSWindow] = []
+    private var tabs: [NSWindow] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let full: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -18,11 +19,35 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.orderFrontRegardless()
             windows.append(window)
         }
+        for number in 1...3 {
+            let tab = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 320, height: 180), styleMask: full, backing: .buffered, defer: false)
+            tab.title = "Tab \(number)"
+            tab.isReleasedWhenClosed = false
+            tab.tabbingMode = .preferred
+            if let first = tabs.first { first.addTabbedWindow(tab, ordered: .above) } else { tab.orderFrontRegardless() }
+            tabs.append(tab)
+        }
+        tabs[0].tabGroup?.selectedWindow = tabs[0]
+        listen("nextTab") { $0.tabs[0].tabGroup?.selectedWindow = $0.tabs[1] }
+        listen("badge") { _ in NSApp.dockTile.badgeLabel = "7" }
+        listen("closeAll") { delegate in (delegate.windows + delegate.tabs).forEach { $0.close() } }
         if let path = CommandLine.arguments.dropFirst().first {
             try? "\(ProcessInfo.processInfo.processIdentifier)".write(toFile: path, atomically: true, encoding: .utf8)
         }
         // Never outlive a check that was interrupted.
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(0) }
+    }
+
+    /// What the live check asks for that cannot be done from outside.
+    private func listen(_ name: String, _ action: @escaping (Delegate) -> Void) {
+        DistributedNotificationCenter.default().addObserver(forName: .init("app.arautils.TestWindows." + name), object: nil, queue: .main) { [unowned self] _ in action(self) }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows else { return true }
+        windows[0].title = "Reopened"
+        windows[0].makeKeyAndOrderFront(nil)
+        return false
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

@@ -43,6 +43,11 @@ public final class SwitcherPanelController: SwitcherPresenting {
     public var onPointerActivated: ((Int) -> Void)?
     /// A window action was chosen on the tile at this index.
     public var onAction: ((WindowAction, Int) -> Void)?
+    /// Files are being dragged over the panel: which apps open them?
+    public var onFiles: (([URL], _ answer: @escaping @MainActor (Set<Int32>) -> Void) -> Void)?
+    /// Files were dropped on the tile at this index. Returns whether they are opened.
+    public var onDrop: (([URL], Int) -> Bool)?
+    private var badges: [Int32: String] = [:]
     /// A mouse button went down outside the panel.
     public var onClickOutside: (() -> Void)?
     public var onSearchText: ((String) -> Void)?
@@ -99,8 +104,14 @@ public final class SwitcherPanelController: SwitcherPresenting {
         screen = Self.targetScreen()
         content.ignoreClicks(until: 0)
         content.setArmed(true)
+        content.setBadges(badges)
         show(items: items, selection: selection, thumbnails: thumbnails)
         startWatchingClicks()
+    }
+
+    public func setBadges(_ badges: [Int32: String]) {
+        self.badges = badges
+        content.setBadges(badges)
     }
 
     private func show(items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]?) {
@@ -308,6 +319,8 @@ public final class SwitcherPanelController: SwitcherPresenting {
         }
         content.onAction = { [weak self] action, index in self?.onAction?(action, index) }
         content.onActivate = { [weak self] index in self?.onPointerActivated?(index) }
+        content.onFiles = { [weak self] files, answer in self?.onFiles?(files, answer) }
+        content.onDrop = { [weak self] files, index in self?.onDrop?(files, index) ?? false }
         content.onSearchText = { [weak self] text in self?.onSearchText?(text) }
         content.onAllowTabs = { [weak self] in self?.onAllowTabs?() }
         content.searchField.onCommand = { [weak self] command in self?.handle(command) }

@@ -60,7 +60,7 @@ public enum BrowserWindowID: Hashable, Sendable {
     case text(String)
 }
 
-/// What a search found, in the order it is shown: windows, then tabs.
+/// What a search found, in the order it is shown: windows, apps without windows, then tabs.
 public struct SearchResults: Equatable, Sendable {
     public struct WindowMatch: Equatable, Sendable {
         public var window: WindowSnapshot
@@ -96,6 +96,7 @@ public struct SearchResults: Equatable, Sendable {
         public var addressRanges: [Range<String.Index>] = []
     }
 
+    /// Apps without windows come after the windows.
     public var windows: [WindowMatch] = []
     public var tabs: [TabMatch] = []
     /// The best of all, or nil when nothing was found or nothing was asked.
@@ -139,7 +140,8 @@ public enum WindowSearch {
 
     /// - Parameters:
     ///   - windows: in their usual order, which decides between equals.
-    public static func run(_ query: String, windows: [WindowSnapshot], tabs: [BrowserTab]) -> SearchResults {
+    ///   - apps: apps without windows that are found but not shown before something is typed.
+    public static func run(_ query: String, windows: [WindowSnapshot], apps: [WindowSnapshot] = [], tabs: [BrowserTab]) -> SearchResults {
         var results = SearchResults()
         let words = SearchText.words(of: query)
         guard !words.isEmpty else {
@@ -147,15 +149,18 @@ public enum WindowSearch {
             return results
         }
         results.isFiltered = true
+        var best: Int?
 
         var found: [(match: SearchResults.WindowMatch, score: Int)] = []
-        for window in windows {
-            let title = window.displayTitle
-            guard let hit = SearchText.hit(words, in: [(title, 3), (window.appName, 2)]) else { continue }
-            found.append((.init(window: window, titleRanges: hit.ranges[0], appRanges: hit.ranges[1]), hit.score))
+        for window in windows + apps {
+            // The name of an app counts the same whether or not it has windows.
+            let fields = window.isApp ? [(window.appName, 2)] : [(window.displayTitle, 3), (window.appName, 2)]
+            guard let hit = SearchText.hit(words, in: fields) else { continue }
+            found.append((.init(window: window, titleRanges: hit.ranges[0], appRanges: hit.ranges.count > 1 ? hit.ranges[1] : []), hit.score))
         }
-        let rankedWindows = ranked(found, by: \.score)
-        results.windows = rankedWindows.map(\.match)
+        let rankedWindows = ranked(found.filter { !$0.match.window.isApp }, by: \.score)
+        let rankedApps = ranked(found.filter(\.match.window.isApp), by: \.score)
+        results.windows = (rankedWindows + rankedApps).map(\.match)
 
         let listed = Set(results.windows.map(\.window.id))
         var foundTabs: [(match: SearchResults.TabMatch, score: Int)] = []
@@ -174,11 +179,9 @@ public enum WindowSearch {
         let rankedTabs = ranked(foundTabs, by: \.score).prefix(tabLimit)
         results.tabs = rankedTabs.map(\.match)
 
-        switch (rankedWindows.first?.score, rankedTabs.first?.score) {
-        case (nil, nil): results.best = nil
-        case (let window?, let tab?) where tab > window: results.best = results.windows.count
-        default: results.best = 0
-        }
+        // The first of each kind is its best; among equals the kind listed first wins.
+        let leaders = [(0, rankedWindows.first?.score), (rankedWindows.count, rankedApps.first?.score), (results.windows.count, rankedTabs.first?.score)]
+        for case (let index, let score?) in leaders where score > (best ?? 0) { (results.best, best) = (index, score) }
         return results
     }
 

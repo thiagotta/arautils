@@ -165,3 +165,55 @@ private func ids(_ catalog: WindowCatalog) -> [UInt32] { catalog.ordered.map(\.i
         #expect(SelectionAnnouncement.text(for: snapshot, position: 1, total: 1) == "Finder, 1 of 1")
     }
 }
+
+@Suite struct AppsWithoutWindowsInCatalogTests {
+    private func catalog(_ pids: Int32...) -> WindowCatalog {
+        var catalog = WindowCatalog()
+        for pid in pids { catalog.apply(.appUpdated(AppFacts(pid: pid, name: "App \(pid)"))) }
+        return catalog
+    }
+
+    private func pids(_ catalog: WindowCatalog) -> [Int32] { catalog.appsWithoutWindows.map(\.pid) }
+
+    @Test func onlyAnAnswerMakesAnAppOneWithoutWindows() {
+        var catalog = catalog(1, 2, 3)
+        #expect(pids(catalog) == [], "not asked yet")
+        let changed = catalog.apply(.appScanned(pid: 1, .answered([])))
+        #expect(changed)
+        catalog.apply(.appScanned(pid: 2, .noAnswer))
+        catalog.apply(.appScanned(pid: 3, .answered([], undescribed: [WindowID(9): []])))
+        #expect(pids(catalog) == [1])
+        #expect(catalog.appsWithoutWindows[0].isApp && catalog.ordered.isEmpty)
+    }
+
+    @Test func anIncompleteAnswerDoesNot() {
+        var catalog = catalog(1)
+        catalog.apply(.appScanned(pid: 1, .answered([], isComplete: false)))
+        #expect(pids(catalog) == [])
+        catalog.apply(.appScanned(pid: 1, .answered([])))
+        catalog.apply(.appScanned(pid: 1, .answered([], isComplete: false)))
+        #expect(pids(catalog) == [1], "nor does it take back a complete one")
+    }
+
+    @Test func itFollowsTheWindows() {
+        var catalog = catalog(1)
+        catalog.apply(.appScanned(pid: 1, .answered([window(5)])))
+        #expect(pids(catalog) == [])
+        catalog.apply(.appScanned(pid: 1, .answered([])))
+        #expect(pids(catalog) == [1])
+        catalog.apply(.appScanned(pid: 1, .noAnswer))
+        #expect(pids(catalog) == [1], "no answer changes nothing")
+        let changed = catalog.apply(.appRemoved(pid: 1))
+        #expect(changed && pids(catalog) == [] && !catalog.isRunning(1))
+    }
+
+    @Test func theOneUsedLastComesFirst() {
+        var catalog = catalog(1, 2, 3)
+        for pid: Int32 in 1...3 { catalog.apply(.appScanned(pid: pid, .answered([]))) }
+        #expect(pids(catalog) == [1, 2, 3])
+        catalog.apply(.appActivated(pid: 3))
+        catalog.apply(.appActivated(pid: 2))
+        #expect(pids(catalog) == [2, 3, 1])
+    }
+}
+

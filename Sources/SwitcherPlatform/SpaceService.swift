@@ -72,9 +72,14 @@ public enum SpaceService {
 
         guard let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else { return nil }
         var details: [WindowID: (pid: Int32, size: CGSize)] = [:]
-        for window in info where (window[kCGWindowLayer as String] as? Int) == 0 {
-            guard let number = window[kCGWindowNumber as String] as? UInt32,
-                  let pid = window[kCGWindowOwnerPID as String] as? Int32,
+        var floating: Set<WindowID> = []
+        for window in info {
+            guard let number = window[kCGWindowNumber as String] as? UInt32 else { continue }
+            guard (window[kCGWindowLayer as String] as? Int) == 0 else {
+                floating.insert(WindowID(number))
+                continue
+            }
+            guard let pid = window[kCGWindowOwnerPID as String] as? Int32,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds)
             else { continue }
@@ -94,7 +99,7 @@ public enum SpaceService {
                 entries[id] = entry
             }
         }
-        return WindowCensus(layout: layout, windows: entries)
+        return WindowCensus(layout: layout, windows: entries, floating: floating)
     }
 
     private static func layout(from displays: [[String: Any]]) -> SpaceLayout {

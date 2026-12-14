@@ -29,6 +29,8 @@ public protocol SwitcherPresenting: AnyObject {
     /// Shows what a search found. `afterRemoval` when a window went, so that the second half of a
     /// double click does not hit what took its place.
     func show(_ results: SearchResults, selection: Int?, afterRemoval: Bool)
+    /// The badges that apps have in the Dock, by process. Shown in place, without moving anything.
+    func setBadges(_ badges: [Int32: String])
     /// Offers to allow these browsers, whose tabs are missing from the results.
     func offerTabs(of browsers: [String])
     /// Takes the panel away. After a search, the keyboard goes back to the app in front.
@@ -72,7 +74,23 @@ public protocol ThumbnailProviding: AnyObject {
     func prune(keeping alive: Set<WindowID>)
 }
 
-/// Brings a window to the front and gives it keyboard focus.
+/// The badges that apps have in the Dock.
+@MainActor
+public protocol BadgeProviding: AnyObject {
+    /// The last ones known, by process.
+    var badges: [Int32: String] { get }
+    /// Looks again in the background. `deliver` is called only if the Dock answered.
+    func refresh(_ deliver: @escaping @MainActor ([Int32: String]) -> Void)
+}
+
+/// Opens files in an app of the user's choice.
+@MainActor
+public protocol FileOpening: AnyObject {
+    func open(_ files: [URL], in app: Int32)
+}
+
+/// Brings a window to the front and gives it keyboard focus. For an app without windows it does
+/// what a click in the Dock does.
 @MainActor
 public protocol WindowFocusing: AnyObject {
     func focus(_ window: WindowSnapshot)
@@ -107,6 +125,9 @@ public protocol CatalogProviding: AnyObject {
     var focusedWindow: WindowID? { get }
     /// The process of the app in front.
     var frontmostApp: Int32? { get }
+    /// Running apps that have no window, in the order they are offered.
+    var appsWithoutWindows: [WindowSnapshot] { get }
+    func isRunning(_ pid: Int32) -> Bool
     /// A cheap, non-blocking nudge to re-verify the catalog; called on every summon.
     func requestRefresh()
 }

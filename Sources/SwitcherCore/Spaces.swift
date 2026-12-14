@@ -86,8 +86,11 @@ public struct WindowCensus: Equatable, Sendable {
 
     public var layout: SpaceLayout
     public var windows: [WindowID: Entry]
+    /// Windows that float above ordinary ones, which have no entry.
+    public var floating: Set<WindowID>
 
-    public init(layout: SpaceLayout, windows: [WindowID: Entry]) {
+    public init(layout: SpaceLayout, windows: [WindowID: Entry], floating: Set<WindowID> = []) {
+        self.floating = floating
         self.layout = layout
         self.windows = windows
     }
@@ -116,6 +119,26 @@ public enum WindowReconciler {
                 let (knownA, knownB) = (known.contains(a), known.contains(b))
                 return knownA == knownB ? a.raw < b.raw : knownA
             }
+    }
+
+    /// Whether a hidden app may have windows on other Spaces that it did not mention and that were
+    /// never seen. They look just like closed ones until the app is shown.
+    public static func mayHideMore(pid: Int32, listed: Set<WindowID>, known: Set<WindowID>, census: WindowCensus) -> Bool {
+        census.windows.contains { id, entry in
+            entry.pid == pid && !listed.contains(id) && !known.contains(id)
+                && entry.size.width >= WindowAdmission.minimumSize.width && entry.size.height >= WindowAdmission.minimumSize.height
+        }
+    }
+
+    /// Windows an app listed that are tabs behind another one.
+    ///
+    /// Usually an app lists only the tab in front. While the window is minimised, or the app
+    /// hidden, it lists all of them, but the WindowServer still knows only the one in front.
+    public static func tabsBehind(_ listed: [WindowFacts], census: WindowCensus, appIsHidden: Bool) -> Set<WindowID> {
+        let away = listed.filter { $0.isMinimized || appIsHidden }
+        let (known, unknown) = (away.filter { census.windows[$0.id] != nil }, away.filter { census.windows[$0.id] == nil && !census.floating.contains($0.id) })
+        // Tabs of one window have one size. Without such a window it may be something else.
+        return Set(unknown.filter { tab in known.contains { $0.size == tab.size && $0.isMinimized == tab.isMinimized } }.map(\.id))
     }
 
     public enum Verdict: Equatable, Sendable {

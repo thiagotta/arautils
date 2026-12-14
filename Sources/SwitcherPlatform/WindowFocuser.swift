@@ -31,6 +31,10 @@ public final class WindowFocuser: WindowFocusing {
 
     public func focus(_ window: WindowSnapshot) {
         let application = NSRunningApplication(processIdentifier: window.pid)
+        guard !window.isApp else {
+            request += 1
+            return Self.reopen(application)
+        }
         if window.isAppHidden { application?.unhide() }
         let target = Target(
             pid: window.pid, windowID: window.id.raw, element: element(window.id).map(AXElement.init),
@@ -54,6 +58,23 @@ public final class WindowFocuser: WindowFocusing {
                 DispatchQueue.main.async { self.verify(target, number, origin: origin, started: started) }
             }
             Self.perform(target)
+        }
+    }
+
+    /// What a click on the app's icon in the Dock does: it comes forward and, if it wants to, opens
+    /// a window.
+    private static func reopen(_ application: NSRunningApplication?) {
+        guard let application else { return NSSound.beep() }
+        guard let url = application.bundleURL else {
+            application.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+            guard let error else { return }
+            Log.switcher.error("Going to an app without windows failed: \((error as NSError).code)")
+            DispatchQueue.main.async { NSSound.beep() }
         }
     }
 

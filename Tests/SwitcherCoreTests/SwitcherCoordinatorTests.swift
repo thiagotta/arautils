@@ -8,6 +8,10 @@ import Testing
     var orderedWindows: [WindowSnapshot] = []
     var focusedWindow: WindowID?
     var frontmostApp: Int32?
+    var appsWithoutWindows: [WindowSnapshot] = []
+    /// Apps that run although they are in neither list.
+    var running: Set<Int32> = []
+    func isRunning(_ pid: Int32) -> Bool { running.contains(pid) || appsWithoutWindows.contains { $0.pid == pid } }
     var refreshRequests = 0
     func requestRefresh() { refreshRequests += 1 }
 }
@@ -33,6 +37,19 @@ import Testing
         log.append("show [\(found.joined(separator: ", "))] sel=\(selection.map(String.init) ?? "nil")\(afterRemoval ? " removed" : "")")
     }
     func offerTabs(of browsers: [String]) { log.append("offer \(browsers)") }
+    var badges: [[Int32: String]] = []
+    func setBadges(_ badges: [Int32: String]) { self.badges.append(badges) }
+}
+
+@MainActor private final class FakeBadges: BadgeProviding {
+    var badges: [Int32: String] = [:]
+    var deliver: (@MainActor ([Int32: String]) -> Void)?
+    func refresh(_ deliver: @escaping @MainActor ([Int32: String]) -> Void) { self.deliver = deliver }
+}
+
+@MainActor private final class FakeFiles: FileOpening {
+    var opened: [String] = []
+    func open(_ files: [URL], in app: Int32) { opened.append("\(files.map(\.lastPathComponent)) in \(app)") }
 }
 
 @MainActor private final class FakeThumbnails: ThumbnailProviding {
@@ -180,6 +197,8 @@ import Testing
     let thumbnails = FakeThumbnails()
     let actions = FakeActions()
     let tabs = FakeTabs()
+    let badges = FakeBadges()
+    let files = FakeFiles()
     let coordinator: SwitcherCoordinator
 
     init(windows: [UInt32] = [1, 2, 3], focused: UInt32? = 1, thumbnailsEnabled: Bool = false) {
@@ -188,7 +207,7 @@ import Testing
         catalog.focusedWindow = focused.map(WindowID.init)
         coordinator = SwitcherCoordinator(
             catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actions, screens: screens, tabs: tabs
+            thumbnails: thumbnails, actions: actions, screens: screens, tabs: tabs, badges: badges, files: files
         )
     }
 
@@ -857,10 +876,10 @@ import Testing
         h.scheduler.advance(by: 1)
         #expect(h.presenter.log == ["present [1, 2, 3] sel=1", "search ⌥ tabs"])
         #expect(h.coordinator.isSessionOpen && h.focuser.focused.isEmpty)
-        #expect(h.scheduler.pendingCount == 0, "nobody watches the modifier any more")
+        #expect(h.scheduler.pendingCount == 1, "only badges are still looked after")
         h.coordinator.confirm()
         #expect(h.focuser.focused == [2])
-        #expect(h.presenter.log.last == "dismiss" && h.input.ended == 1)
+        #expect(h.presenter.log.last == "dismiss" && h.input.ended == 1 && h.scheduler.pendingCount == 0)
     }
 
     @Test func searchingBeforeThePanelShowsIt() {
@@ -1051,5 +1070,241 @@ import Testing
         h.tabs.undecided?(["Safari"])
         h.tabs.deliver?(1, [])
         #expect(h.presenter.log.filter { $0.hasPrefix("offer") }.count == 1)
+    }
+}
+
+@MainActor @Suite struct AppsWithoutWindowsTests {
+    private static func id(_ pid: Int32) -> UInt32 { WindowID.app(pid).raw }
+
+    private func harness(listed: Bool = true, windows: [UInt32] = [1, 2]) -> Harness {
+        let h = Harness(windows: windows)
+        h.catalog.appsWithoutWindows = [(7, "Notes"), (8, "Maps")].map { WindowSnapshot(app: AppFacts(pid: $0.0, name: $0.1, bundleID: "id.\($0.1)")) }
+        h.coordinator.configuration.filter.showsAppsWithoutWindows = listed
+        return h
+    }
+
+    @Test func theyFollowTheWindowsAndCanBeChosen() {
+        let h = harness()
+        h.show()
+        #expect(h.presenter.log == ["present [1, 2, \(Self.id(7)), \(Self.id(8))] sel=1"])
+        h.coordinator.move(.forward)
+        h.release()
+        #expect(h.focuser.focused == [Self.id(7)])
+    }
+
+    @Test func theyAreLeftOutUnlessWanted() {
+        let h = harness(listed: false)
+        h.show()
+        #expect(h.presenter.log == ["present [1, 2] sel=1"])
+    }
+
+    @Test func otherShortcutsAndExceptionsLeaveThemOut() {
+        for scope in [SwitcherScope.activeApp, .screen] {
+            let h = harness()
+            h.catalog.frontmostApp = 1
+            h.coordinator.trigger(.forward, scope: scope)
+            h.scheduler.advance(by: 0.1)
+            #expect(h.presenter.log == ["present [1, 2] sel=1"])
+        }
+        let h = harness()
+        h.coordinator.configuration.filter.leftOutApps = ["id.Notes"]
+        h.show()
+        #expect(h.presenter.log == ["present [1, 2, \(Self.id(8))] sel=1"])
+    }
+
+    @Test func aTileStaysWhileItsAppRunsAndGoesWithIt() {
+        let h = harness()
+        h.show()
+        h.catalog.appsWithoutWindows.removeFirst()
+        h.catalog.running = [7]
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.count == 1, "it opened a window, nothing moves")
+        h.catalog.running = []
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.last == "remove 2 sel=1")
+    }
+
+    @Test func aWindowClosingDoesNotTakeThemAway() {
+        let h = harness()
+        h.show()
+        h.close(2)
+        #expect(h.presenter.log.last == "remove 1 sel=1")
+    }
+
+    @Test func hidingOneShowsOnItsTile() {
+        let h = harness()
+        h.show()
+        h.catalog.appsWithoutWindows[0].isAppHidden = true
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.last == "update 2 hidden")
+    }
+
+    @Test func aSearchFindsThemEvenWhenNotListed() {
+        let h = harness(listed: false)
+        h.show()
+        h.coordinator.beginSearch()
+        h.coordinator.searchTextChanged("not")
+        #expect(h.presenter.log.last == "show [\(Self.id(7))] sel=0")
+        h.coordinator.searchTextChanged("")
+        #expect(h.presenter.log.last == "show [1, 2] sel=1")
+        h.coordinator.searchTextChanged("not")
+        h.coordinator.confirm()
+        #expect(h.focuser.focused == [Self.id(7)])
+    }
+
+    @Test func oneThatQuitsLeavesTheResults() {
+        let h = harness(listed: false)
+        h.show()
+        h.coordinator.beginSearch()
+        h.coordinator.searchTextChanged("a")
+        #expect(h.presenter.log.last?.contains("\(Self.id(8))") == true)
+        h.catalog.appsWithoutWindows.removeLast()
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.last?.contains("\(Self.id(8))") == false)
+    }
+
+    @Test func oneThatLosesItsLastWindowIsFoundInTheSameSession() {
+        for listed in [true, false] {
+            let h = harness(listed: listed)
+            h.show()
+            h.catalog.appsWithoutWindows.append(WindowSnapshot(app: AppFacts(pid: 9, name: "Pages")))
+            h.close(2)
+            h.coordinator.beginSearch()
+            h.coordinator.searchTextChanged("pages")
+            #expect(h.presenter.log.last == "show [\(Self.id(9))] sel=0")
+        }
+    }
+
+    @Test func aFoundAppShowsItsNewState() {
+        let h = harness(listed: false)
+        h.show()
+        h.coordinator.beginSearch()
+        h.coordinator.searchTextChanged("notes")
+        let count = h.presenter.log.count
+        h.catalog.appsWithoutWindows[0].isAppHidden = true
+        h.coordinator.catalogDidChange()
+        #expect(h.presenter.log.count == count + 1 && h.presenter.log.last == "show [\(Self.id(7))] sel=0")
+    }
+
+    @Test func aBlindTapInTheOnlyAppChangesNothing() {
+        let h = harness(windows: [])
+        h.catalog.appsWithoutWindows.removeLast()
+        h.catalog.focusedWindow = nil
+        h.catalog.frontmostApp = 7
+        h.coordinator.trigger(.forward)
+        h.release()
+        #expect(h.focuser.focused.isEmpty)
+        h.show()
+        h.release()
+        #expect(h.focuser.focused == [Self.id(7)], "seen and chosen, it may open a window")
+    }
+
+    @Test func aTapFromAnAppWithoutWindowsGoesToTheNext() {
+        let h = harness(windows: [])
+        h.catalog.focusedWindow = nil
+        h.catalog.frontmostApp = 7
+        h.coordinator.trigger(.forward)
+        h.release()
+        #expect(h.focuser.focused == [Self.id(8)])
+    }
+
+    @Test func noPictureIsAskedFor() {
+        let h = Harness(windows: [1, 2], thumbnailsEnabled: true)
+        h.catalog.appsWithoutWindows = [WindowSnapshot(app: AppFacts(pid: 7, name: "Notes"))]
+        h.coordinator.configuration.filter.showsAppsWithoutWindows = true
+        h.show()
+        #expect(h.thumbnails.requested.map(Set.init) == [[1, 2]])
+    }
+
+    @Test func aRefusedCloseLeavesTheTile() {
+        let h = harness(windows: [1])
+        h.actions.accepts = false
+        h.show()
+        h.coordinator.act(.close)
+        #expect(h.actions.performed == ["close \(Self.id(7))"] && !h.presenter.log.contains { $0.hasPrefix("remove") })
+    }
+}
+
+@MainActor @Suite struct BadgeAndDropTests {
+    private let file = URL(fileURLWithPath: "/tmp/a.png")
+
+    @Test func knownBadgesAreThereAtOnceAndNewOnesFollow() {
+        let h = Harness()
+        h.badges.badges = [1: "3"]
+        h.show()
+        #expect(h.presenter.badges == [[1: "3"]])
+        h.badges.deliver?([1: "4"])
+        #expect(h.presenter.badges == [[1: "3"], [1: "4"]])
+        #expect(h.presenter.log.count == 1, "nothing else changes")
+    }
+
+    @Test func badgesAreReadAgainWhileTheSwitcherIsOpen() {
+        let h = Harness()
+        h.show()
+        h.badges.deliver = nil
+        h.scheduler.advance(by: 2)
+        h.badges.deliver?([1: "5"])
+        #expect(h.presenter.badges.last == [1: "5"])
+        h.release()
+        #expect(h.scheduler.pendingCount == 0)
+    }
+
+    @Test func badgesForAnEarlierSessionAreNotShown() {
+        let h = Harness()
+        h.show()
+        let late = h.badges.deliver
+        h.release()
+        h.show()
+        let count = h.presenter.badges.count
+        late?([1: "9"])
+        #expect(h.presenter.badges.count == count)
+    }
+
+    @Test func badgesBeforeThePanelShowsAreLeftToThePanel() {
+        let h = Harness()
+        h.coordinator.trigger(.forward)
+        h.badges.deliver?([1: "4"])
+        #expect(h.presenter.badges.isEmpty)
+    }
+
+    @Test func droppingOpensTheFilesAndEndsTheSessionWithoutSwitching() {
+        let h = Harness()
+        h.show()
+        #expect(h.coordinator.dropped([file], at: 2))
+        #expect(h.files.opened == ["[\"a.png\"] in 1"] && h.focuser.focused.isEmpty && !h.coordinator.isSessionOpen)
+        #expect(!h.coordinator.dropped([file], at: 2), "there is no tile any more")
+    }
+
+    @Test func nothingIsOpenedByADropOnATabOrOfNothing() {
+        let h = Harness()
+        h.show()
+        #expect(!h.coordinator.dropped([], at: 1) && !h.coordinator.dropped([file], at: 9))
+        h.coordinator.beginSearch()
+        h.tabs.deliver?(1, [FakeTabs.tab("Report", window: 1)])
+        h.coordinator.searchTextChanged("report")
+        #expect(!h.coordinator.dropped([file], at: 0))
+        #expect(h.files.opened.isEmpty && h.coordinator.isSessionOpen)
+    }
+}
+
+@Suite struct DockBadgeTests {
+    @Test func longBadgesAreShortened() {
+        let expected = ["3": "3", "99+": "99+", "999": "999", "1204": "999+", "1,204": "999+", "!": "!", "NEW!": "NEW!", "Updating": "•"]
+        for (badge, short) in expected { #expect(DockBadge.short(badge) == short) }
+    }
+
+    @Test func onlyTheFirstTileOfAnAppHasItsBadge() {
+        let windows = [(1, 5), (2, 6), (3, 5)].map { WindowSnapshot(id: WindowID($0.0), pid: $0.1, appName: "A", title: "") }
+        #expect(DockBadge.places([5: "2", 9: "1"], among: windows) == ["2", nil, nil])
+    }
+
+    @Test func itIsSpoken() {
+        let mail = WindowSnapshot(id: WindowID(1), pid: 1, appName: "Mail", title: "Inbox")
+        #expect(SelectionAnnouncement.text(for: mail, badge: "3", position: 1, total: 2) == "Mail, 3 new items, Inbox, 1 of 2")
+        #expect(SelectionAnnouncement.text(for: mail, badge: "1", position: 1, total: 2) == "Mail, 1 new item, Inbox, 1 of 2")
+        #expect(SelectionAnnouncement.text(for: mail, badge: "!", position: 1, total: 2) == "Mail, Badge !, Inbox, 1 of 2")
+        let notes = WindowSnapshot(app: AppFacts(pid: 7, name: "Notes"))
+        #expect(SelectionAnnouncement.text(for: notes, position: 2, total: 2) == "Notes, App, 2 of 2")
+        #expect(DockBadge.spoken("1,204") == "1,204 new items" && DockBadge.spoken("…") == "Badge …")
     }
 }

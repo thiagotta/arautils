@@ -172,3 +172,28 @@ private func found(_ query: String, tabs: [BrowserTab] = []) -> [UInt32] {
         #expect(BrowserWindowPairing.pair([described("a", x: 0, "T"), described("b", x: 0, "T")], with: [listed(1, x: 0, "T"), listed(2, x: 0, "T")]).isEmpty)
     }
 }
+
+@Suite struct AppSearchTests {
+    private let apps = [WindowSnapshot(app: AppFacts(pid: 20, name: "Photos")), WindowSnapshot(app: AppFacts(pid: 21, name: "Phone"))]
+
+    @Test func appsComeAfterWindowsAndBeforeTabs() {
+        let windows = [window(1, "Pages", "My photo"), window(2, "Mail", "Photo")]
+        let results = WindowSearch.run("photo", windows: windows, apps: apps, tabs: [tab(1, "Photo tips", "x.org")])
+        #expect(results.windows.map(\.window.appName) == ["Mail", "Pages", "Photos"] && results.tabs.count == 1 && results.best == 0)
+    }
+
+    @Test func aBetterAppIsSelectedAndAnEqualOneIsNot() {
+        let inside = WindowSearch.run("pho", windows: [window(1, "Mail", "Siphon")], apps: apps, tabs: [])
+        #expect(inside.best == 1)
+        let byName = WindowSearch.run("pho", windows: [window(1, "Phonetics", "Lesson 3")], apps: apps, tabs: [])
+        #expect(byName.best == 0, "a window found by its app's name is as good as an app found by its own")
+        #expect(byName.windows[1].caption.ranges.count == 1, "what matched is highlighted")
+        let equal = WindowSearch.run("pho", windows: [window(1, "Phonetics", "Phonetics")], apps: apps, tabs: [])
+        #expect(equal.best == 0)
+    }
+
+    @Test func withoutTextTheyAreNotShown() {
+        #expect(WindowSearch.run("", windows: windows, apps: apps, tabs: []).windows.count == windows.count)
+    }
+}
+

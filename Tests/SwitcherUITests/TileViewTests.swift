@@ -41,4 +41,29 @@ import Testing
         let tile = tile(showsPictures: false)
         #expect(tile.cornerIcon.isHidden && tile.label.frame.minX == 8)
     }
+
+    @Test func theCountSitsOnTheIconAndNeverReachesTheTitle() {
+        for text in ["3", "999+"] {
+            let tile = tile(showsPictures: true)
+            let icon = tile.cornerIcon.frame, label = tile.label.frame
+            tile.showState(of: WindowSnapshot(id: WindowID(1), pid: 1, appName: "App", title: "Window"), position: 1, total: 1, count: text)
+            tile.layoutSubtreeIfNeeded()
+            #expect(!tile.countBadge.isHidden && tile.countBadge.frame.maxX == icon.maxX + 4 && tile.countBadge.frame.intersects(icon))
+            #expect(tile.countBadge.frame.maxX <= label.minX && tile.label.frame == label && tile.cornerIcon.frame == icon)
+            #expect(tile.accessibilityLabel()?.contains("new item") == (text == "3"))
+        }
+    }
+
+    @Test func anAppHasItsIconInTheMiddleAndNoButtons() {
+        let tile = tile(showsPictures: true)
+        tile.showsControls = true
+        #expect(tile.accessibilityCustomActions()?.count == 5)
+        tile.configure(
+            window: WindowSnapshot(app: AppFacts(pid: 1, name: "Notes")), icon: nil, showsPictures: true, thumbnail: nil,
+            slotHeight: 112, position: 1, total: 1
+        )
+        tile.layoutSubtreeIfNeeded()
+        #expect(tile.cornerIcon.isHidden && tile.label.frame.minX == 8 && tile.accessibilityCustomActions()?.count == 2)
+        #expect(tile.control(at: NSPoint(x: 20, y: 24)) == nil)
+    }
 }

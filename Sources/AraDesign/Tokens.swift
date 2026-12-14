@@ -19,6 +19,8 @@ public enum Tokens {
     public enum Typeface {
         public static var tileTitle: NSFont { .systemFont(ofSize: 12, weight: .medium) }
         public static var desktopNumber: NSFont { .monospacedDigitSystemFont(ofSize: 11, weight: .bold) }
+        /// The number of new items of an app.
+        public static var count: NSFont { .monospacedDigitSystemFont(ofSize: 10, weight: .semibold) }
         /// The address under a tab's title, and notes.
         public static var caption: NSFont { .systemFont(ofSize: 11, weight: .regular) }
         public static var section: NSFont { .systemFont(ofSize: 11, weight: .semibold) }
@@ -46,6 +48,8 @@ public enum Tokens {
         /// The blue of the app icon.
         public static var brand: NSColor { NSColor(srgbRed: 0x27 / 255, green: 0x48 / 255, blue: 0xC4 / 255, alpha: 1) }
         public static var desktopFill: NSColor { brand }
+        /// The badge an app has in the Dock.
+        public static var countFill: NSColor { .systemRed }
         /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.
         public static var thumbnailOutline: NSColor { .separatorColor }
     }

@@ -31,8 +31,8 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 | `AraDesign` | `Tokens` (spacing, radii, type, motion), glass container view | snapshots |
 | `AraPlatform` | `HotkeyCenter` (Carbon), `ModifierWatcher` (event tap + polling), `KeyboardLayout`, `KeyNames`, `SystemShortcuts`, `ShortcutTakeover`, `GuardProcess`, `Permissions`, `PrivateSymbols` | unit tests for the takeover; otherwise live |
 | `arautils-guard` | A helper in the bundle that gives shortcuts of macOS back when AraUtils ends in any way | live check |
-| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SearchLayout`, `WindowSearch`, `BrowserWindowPairing`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, boundary protocols | unit tests (the bulk of the suite) |
-| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache`, `BrowserScripting`, `BrowserTabService`, `BrowserAccess` | live; browser scripting against a fake browser |
+| `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SearchLayout`, `WindowSearch`, `BrowserWindowPairing`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, `DockBadge`, boundary protocols | unit tests (the bulk of the suite) |
+| `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache`, `BrowserScripting`, `BrowserTabService`, `BrowserAccess`, `DockBadges`, `FileOpener` | live; browser scripting against a fake browser |
 | `SwitcherUI` | `SwitcherPanelController`, `TileView`, `SearchFieldView`, `TabRowView`, `SearchKeyboard`, fixtures | snapshot gallery |
 | `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SettingsStore`, `SettingsWindow`, `ShortcutRecorder`, `ShortcutControl`, `SnapshotRunner` | unit tests for recording and shortcut control; launch + snapshots |
 
@@ -65,6 +65,14 @@ Searching is a mode of the session: the machine ignores the hold modifier, and i
 The panel becomes the key window without activating AraUtils, so typing goes through a real text field and the app in front stays active. `SearchKeyboard` sees key events first: it removes the modifier still held from opening the switcher, and keeps ⌘ shortcuts from AraUtils' own menu. On Return the panel goes before the window is focused.
 
 Tabs come from the browsers' scripting interfaces. `BrowserScripting` builds the Apple events itself and runs on one queue per browser, with a second of patience per answer. Safari's window ids are the WindowServer's; Chromium's windows are paired by position and title. macOS is asked for permission first without prompting; only a click on Allow… prompts. Tabs live in the coordinator's search state and go with it.
+
+## Apps without windows, badges, dragging
+
+An app without windows is a `WindowSnapshot` with `isApp` and an id made from its process id, so sessions, layout and search need no second kind of item. The catalog offers one only after a *complete* answer without a window: nothing skipped, and the WindowServer's census present. `WindowFocuser` reopens it, as the Dock would.
+
+macOS lists only the front tab of a window with tabs, except while it is minimised; `WindowReconciler.tabsBehind` then tells the others by their missing entry in the census.
+
+`DockBadges` reads the Dock's accessibility tree in the background when a session starts and every two seconds while it is open; the panel shows the last known badges until then. The content view takes part in drags of any kind to learn where the pointer is. `FileOpener` finds out in the background which apps open the dragged files, by their names only: looking into a file could make macOS ask for access to its folder.
 
 ## Own windows
 

@@ -282,3 +282,42 @@ private let layout = SpaceLayout(displays: [.init(spaces: [desktop(10), full(11)
         #expect(count == 2)
     }
 }
+
+@Suite struct TabsBehindTests {
+    private let census = WindowCensus(
+        layout: SpaceLayout(), windows: [WindowID(1): .init(pid: 1, spaces: [SpaceID(1)], isVisible: false), WindowID(4): .init(pid: 1, spaces: [SpaceID(1)], isVisible: true)]
+    )
+
+    private func facts(_ id: UInt32, minimized: Bool = true, width: CGFloat = 800) -> WindowFacts {
+        WindowFacts(id: WindowID(id), pid: 1, title: "\(id)", size: CGSize(width: width, height: 600), isMinimized: minimized)
+    }
+
+    @Test func theTabsOfAMinimisedWindowAreOneWindow() {
+        let listed = [facts(1), facts(2), facts(3), facts(4, minimized: false)]
+        #expect(WindowReconciler.tabsBehind(listed, census: census, appIsHidden: false) == [WindowID(2), WindowID(3)])
+    }
+
+    @Test func aWindowThatOnlyLacksAnAnswerStays() {
+        #expect(WindowReconciler.tabsBehind([facts(1), facts(2, width: 500)], census: census, appIsHidden: false).isEmpty, "another size")
+        #expect(WindowReconciler.tabsBehind([facts(2), facts(3)], census: census, appIsHidden: false).isEmpty, "no window they could belong to")
+        #expect(WindowReconciler.tabsBehind([facts(4, minimized: false), facts(2, minimized: false)], census: census, appIsHidden: false).isEmpty, "just opened")
+    }
+
+    @Test func aFloatingWindowIsNoTab() {
+        var census = census
+        census.floating = [WindowID(2)]
+        #expect(WindowReconciler.tabsBehind([facts(1), facts(2)], census: census, appIsHidden: true).isEmpty)
+    }
+
+    @Test func aHiddenAppMayHaveMoreWindowsThanItSays() {
+        let one: Set = [WindowID(1)], both: Set = [WindowID(1), WindowID(4)]
+        #expect(WindowReconciler.mayHideMore(pid: 1, listed: [], known: one, census: census))
+        #expect(!WindowReconciler.mayHideMore(pid: 1, listed: one, known: both, census: census))
+        #expect(!WindowReconciler.mayHideMore(pid: 2, listed: [], known: [], census: census))
+    }
+
+    @Test func theSameWhileTheAppIsHidden() {
+        let listed = [facts(4, minimized: false), facts(2, minimized: false)]
+        #expect(WindowReconciler.tabsBehind(listed, census: census, appIsHidden: true) == [WindowID(2)])
+    }
+}
