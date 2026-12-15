@@ -9,7 +9,7 @@ Each step is one OpenSpec change with the usual `ux-design` gates and `qa-review
 | # | Change | What you can do afterwards | Size | Status |
 |---|---|---|---|---|
 | **Basics** | | | | |
-| S1 | `capture-area` | Press a shortcut, drag over an area or click a window, and paste it. Or capture the full screen. Copy, save, or both | L | Being built |
+| S1 | `capture-area` | Press a shortcut, drag over an area or click a window, and paste it. Or capture the full screen. Copy, save, or both | L | Done; seen in use except VoiceOver and two displays |
 | S2 | `capture-thumbnail` | Act on the capture from the small picture in the corner: drag it into an app, save, copy, show in Finder, delete | M | |
 | S3 | `capture-precision` | Hit the exact pixel: magnifier, adjust the selection with the pointer and keys, move it with Space, square, draw it by keyboard, repeat the last area | M | |
 | **Everyday** | | | | |

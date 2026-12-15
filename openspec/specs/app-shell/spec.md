@@ -23,11 +23,11 @@ AraUtils SHALL run as a background app that shows a single menu bar item, unless
 - **THEN** the settings come to the front, at the page where they were
 
 ### Requirement: Menu bar menu
-The menu bar item SHALL open a menu offering Search Windows…, Settings…, Permissions…, About AraUtils and Quit AraUtils, in that order, and SHALL show a status line at the top when a required permission is missing.
+The menu bar item SHALL open a menu offering Search Windows…, Capture Area, Capture Full Screen, Settings…, Permissions…, About AraUtils and Quit AraUtils, in that order, and SHALL show a status line at the top when a required permission is missing.
 
 #### Scenario: Open the menu with everything granted
 - **WHEN** the user clicks the menu bar item and all required permissions are granted
-- **THEN** the menu shows Search Windows…, Settings…, Permissions…, About AraUtils and Quit AraUtils with no status line
+- **THEN** the menu shows Search Windows…, Capture Area, Capture Full Screen, Settings…, Permissions…, About AraUtils and Quit AraUtils with no status line
 
 #### Scenario: Open the menu with a missing permission
 - **WHEN** the user clicks the menu bar item and Accessibility is not granted
@@ -111,3 +111,14 @@ When the user allows something that a button in a window of AraUtils led to, tha
 #### Scenario: Window closed meanwhile
 - **WHEN** the user closes the window before allowing it
 - **THEN** no window appears
+
+### Requirement: Captures in the menu
+The menu SHALL offer Capture Area and Capture Full Screen with their shortcuts, above Settings…, whether or not window switching is on. A capture started there SHALL NOT contain the menu. A capture shortcut that macOS refused SHALL be named in a status line.
+
+#### Scenario: From the menu
+- **WHEN** the user chooses Capture Area
+- **THEN** the menu closes, and the screen freezes without it
+
+#### Scenario: Shortcut not available
+- **WHEN** macOS refuses ⌘⇧2
+- **THEN** the menu says "⌘⇧2 is not available", and Capture Area still works

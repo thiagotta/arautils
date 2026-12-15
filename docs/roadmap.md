@@ -26,7 +26,7 @@ In the spirit of Shottr: instant capture, precise selection, quick annotation, n
 
 | # | Change | Scope | Status |
 |---|---|---|---|
-| 9 | `capture-area` | Capture an area, a window or the full screen on a frozen screen; copy, save or both; its own page in the settings | Being built |
+| 9 | `capture-area` | Capture an area, a window or the full screen on a frozen screen; copy, save or both; its own page in the settings | Done; seen in use except VoiceOver and two displays |
 
 ## Cross-cutting
 
