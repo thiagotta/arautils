@@ -1,6 +1,7 @@
 import AppKit
 import AraCore
 import AraPlatform
+import CaptureCore
 import Combine
 import SwitcherCore
 import SwitcherPlatform
@@ -26,14 +27,14 @@ final class ShortcutRecorder: ObservableObject {
     }
 
     /// The shortcut being recorded.
-    @Published private(set) var recording: SwitcherScope?
+    @Published private(set) var recording: ShortcutPurpose?
     var isRecording: Bool { recording != nil }
     /// The modifiers down right now, while recording.
     @Published private(set) var held: Modifiers = []
     /// Why the last attempt was refused.
     @Published private(set) var refusal: String?
     /// The shortcut `refusal` is about.
-    @Published private(set) var refusedScope = SwitcherScope.allWindows
+    @Published private(set) var refusedScope = ShortcutPurpose.allWindows
 
     /// Puts the window in front. Returns false while it is not: no keys would arrive then, and
     /// nothing would end the recording.
@@ -41,13 +42,13 @@ final class ShortcutRecorder: ObservableObject {
     /// Lets go of the current shortcut, or takes it back.
     var setPaused: ((Bool) -> Void)?
     /// Tries a shortcut that passed the rules, or removes it. Returns false when macOS refuses.
-    var use: ((KeyCombo?, SwitcherScope) -> Bool)?
-    /// All shortcuts in use.
-    var shortcuts: () -> [SwitcherScope: KeyCombo] = { [:] }
+    var use: ((KeyCombo?, ShortcutPurpose) -> Bool)?
+    /// All shortcuts of AraUtils in use.
+    var shortcuts: () -> [ShortcutPurpose: KeyCombo] = { [:] }
     /// Whether macOS did not give us the shortcut that is set.
-    var isUnavailable: (SwitcherScope) -> Bool = { _ in false }
+    var isUnavailable: (ShortcutPurpose) -> Bool = { _ in false }
 
-    /// Why no shortcut works at the moment, if that is so.
+    /// Why no shortcut of the switcher works at the moment, if that is so.
     var offReason: () -> String? = { nil }
     /// Whether that is because Accessibility is not allowed.
     var needsPermission: () -> Bool = { false }
@@ -63,7 +64,7 @@ final class ShortcutRecorder: ObservableObject {
     }
 
     /// A fixed state, for snapshots.
-    init(recording: SwitcherScope, held: Modifiers = [], refusal: String? = nil) {
+    init(recording: ShortcutPurpose, held: Modifiers = [], refusal: String? = nil) {
         system = System()
         self.recording = recording
         refusedScope = recording
@@ -71,7 +72,7 @@ final class ShortcutRecorder: ObservableObject {
         self.refusal = refusal
     }
 
-    func start(_ scope: SwitcherScope = .allWindows) {
+    func start(_ scope: ShortcutPurpose = .allWindows) {
         guard !isRecording else { return }
         refusal = nil
         refusedScope = scope
@@ -135,13 +136,11 @@ final class ShortcutRecorder: ObservableObject {
     }
 
     /// Uses this shortcut, or removes it, or says why that does not work.
-    func choose(_ combo: KeyCombo?, for scope: SwitcherScope) {
+    func choose(_ combo: KeyCombo?, for scope: ShortcutPurpose) {
         refusal = nil
         refusedScope = scope
         // Going back to the default does not go through recording.
-        if let combo, let problem = ShortcutRules.problem(with: combo, for: scope, others: shortcuts()) {
-            return refuse(Self.reason(problem, combo))
-        }
+        if let combo, let reason = reason(against: combo, for: scope) { return refuse(reason) }
         if use?(combo, scope) == false {
             refuse(combo.map { "macOS did not accept \($0.display). Another app may be using it." } ?? "The shortcut could not be removed.")
         }
@@ -179,12 +178,8 @@ final class ShortcutRecorder: ObservableObject {
             cancel()
             return false
         }
-        let problem = ShortcutRules.problem(
-            with: combo, for: scope, others: shortcuts(), actionKeys: Set(system.actionKeys()),
-            letterKeys: system.letterKeys(), system: keptByMacOS
-        )
-        if let problem {
-            refuse(Self.reason(problem, combo))
+        if let reason = reason(against: combo, for: scope, checksKeyboard: true) {
+            refuse(reason)
             return true
         }
         refusal = nil
@@ -195,7 +190,7 @@ final class ShortcutRecorder: ObservableObject {
 
     /// Takes the shortcut into use once its key is up. Otherwise the key still held down could
     /// open the switcher right away.
-    private func finish(with combo: KeyCombo, for scope: SwitcherScope) {
+    private func finish(with combo: KeyCombo, for scope: ShortcutPurpose) {
         let deadline = ProcessInfo.processInfo.systemUptime + 5
         let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -211,6 +206,35 @@ final class ShortcutRecorder: ObservableObject {
         }
         RunLoop.main.add(timer, forMode: .common)
         release = timer
+    }
+
+    /// Why this shortcut cannot be used, if so. What macOS uses and what the keyboard layout says
+    /// count only for new ones, not for going back to a default.
+    private func reason(against combo: KeyCombo, for purpose: ShortcutPurpose, checksKeyboard: Bool = false) -> String? {
+        let used = shortcuts()
+        // ⇧ with a shortcut of the switcher steps backwards.
+        func collides(_ other: ShortcutPurpose) -> Bool {
+            guard other != purpose, let theirs = used[other], (other.scope == nil) != (purpose.scope == nil) else { return false }
+            return other.scope == nil ? [combo, combo.adding(.shift)].contains(theirs) : [theirs, theirs.adding(.shift)].contains(combo)
+        }
+        var reason: String?
+        if let scope = purpose.scope {
+            let others = Dictionary(uniqueKeysWithValues: used.compactMap { key, value in key.scope.map { ($0, value) } })
+            reason = ShortcutRules.problem(
+                with: combo, for: scope, others: others, actionKeys: checksKeyboard ? Set(system.actionKeys()) : [],
+                letterKeys: checksKeyboard ? system.letterKeys() : [], system: checksKeyboard ? keptByMacOS : []
+            ).map { Self.reason($0, combo) }
+        } else if let kind = purpose.capture {
+            let others = Dictionary(uniqueKeysWithValues: used.compactMap { key, value in key.capture.map { ($0, value) } })
+            reason = CaptureShortcutRules.problem(
+                with: combo, for: kind, others: others, letterKeys: checksKeyboard ? system.letterKeys() : [],
+                system: checksKeyboard ? system.shortcuts() : []
+            ).map { Self.reason($0, combo) }
+        }
+        if let reason { return reason }
+        return ShortcutPurpose.allCases.first(where: collides).flatMap { other in
+            used[other].map { "\($0.display) is already used for \(other.phrase)." }
+        }
     }
 
     private func refuse(_ reason: String) {
@@ -244,8 +268,9 @@ final class ShortcutRecorder: ObservableObject {
         return used
     }
 
-    func warning(about shortcut: KeyCombo, for scope: SwitcherScope = .allWindows) -> String? {
+    func warning(about shortcut: KeyCombo, for scope: ShortcutPurpose = .allWindows) -> String? {
         if isUnavailable(scope) { return "macOS did not give AraUtils this shortcut. Choose another." }
+        if scope.capture != nil { return system.shortcuts().contains(shortcut) ? Self.macOSUses(shortcut) : nil }
         if let used = conflict(of: shortcut) {
             return "macOS uses \(used.display) too, so this may not work. Choose another, or switch it off in System Settings > Keyboard > Keyboard Shortcuts."
         }
@@ -266,6 +291,22 @@ final class ShortcutRecorder: ObservableObject {
         case .usedByMacOS(let used): "macOS already uses \(used.display)."
         case .everyday: "Most apps need \(combo.display) themselves. Add ⌥ or ⌃."
         }
+    }
+}
+
+private extension ShortcutRecorder {
+    static func reason(_ problem: CaptureShortcutRules.Problem, _ combo: KeyCombo) -> String {
+        switch problem {
+        case .needsModifier: "Include ⌘, ⌥ or ⌃."
+        case .usedFor(let other): "\(combo.display) is already used for \(ShortcutPurpose(other).phrase)."
+        case .usedByMacOS: macOSUses(combo)
+        case .everyday: "Most apps need \(combo.display) themselves. Add ⇧, ⌥ or ⌃."
+        }
+    }
+
+    static func macOSUses(_ combo: KeyCombo) -> String {
+        let page = CaptureShortcutRules.isMacOSScreenshot(combo) ? " > Screenshots" : ""
+        return "macOS uses \(combo.display) itself. Switch it off in System Settings > Keyboard > Keyboard Shortcuts\(page), or choose another."
     }
 }
 

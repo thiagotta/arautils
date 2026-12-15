@@ -17,3 +17,34 @@ Reviewed: proposal.md, the five delta specs, design.md and tasks.md against ux.m
 Open after review: none that blocks. 5 to 8 are accepted as described.
 
 This review was done by the session that wrote the plan, not by a second pair of eyes.
+
+## Measured in the live check — 2026-12-14
+`scripts/live-check.sh capture`, debug build, built-in display (1470 × 956 pt at 2×), with AraUtils' own Screen Recording. Keys and pointer were handed to the overlay by the check, not pressed by a person.
+
+| Budget | Target | Measured (median of 10) |
+|---|---|---|
+| Shortcut → clicks are ours (`capture.ready`) | ≤ 16 ms | 4 ms |
+| Shortcut → frozen picture on screen (`capture.summon`) | ≤ 150 ms | 54 ms |
+| Release → overlay gone (`capture.dismiss`) | ≤ 16 ms | 3 ms |
+| Release → area on the clipboard (`capture.deliver`) | ≤ 300 ms | 44 ms (300 × 200 pt) |
+| Full built-in display captured and delivered | ≤ 300 ms | 187 ms |
+
+Also seen: the keyboard is taken only with the picture; the app in front stays active as macOS sees it; crosshair for an area, arrow for a window; other keys and ⌘Q do nothing; the selection shows the frozen pixels undimmed; the clipboard has exactly those pixels, pasted at their size in points; the confirmation is not in the next capture (5 of 5); "only saved" leaves the clipboard alone; a covered window is captured whole without its shadow.
+
+Deviation: the crosshair appears with the picture (about 50 ms), not at once as `ux.md` asks. Until then the pointer keeps its shape. Minor.
+
+Not yet seen: the screen review proper (gate 3), VoiceOver, two displays, a full-screen app, pasting into Mail, Slack and Preview, the Desktop as folder, Shottr at the same time, a real key press and drag by a person.
+
+## Screen review — 2026-12-14
+Seen: the snapshot gallery (overlay waiting, dragging with the size label at every edge and inside, window chosen, both contrast settings, light and dark; every confirmation and problem in the corner; the Capture settings page in eight states) and the real app: the user captured a window and the full screen and found the screens good. The measured budgets are above.
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| 1 | Minor | The crosshair comes with the picture, about 50 ms after the shortcut, not at once. | Accepted: macOS lets an app that is not active set the pointer only once its panel has the keyboard. |
+| 2 | Minor | The fixture previews in the corner showed scraps of the fake screen. | Fixed in the fixtures; the real previews are of the capture. |
+| 3 | Polish | The example refusal wrote ⌘⇧4 where macOS writes ⇧⌘4. | Fixed. |
+| 4 | Polish | Nothing on the overlay says Space chooses a window (plan finding 8). | Still open, as in macOS; documented and in the VoiceOver label. Look again after some use. |
+
+Seen by the user also: capturing over a full-screen app. Not seen: VoiceOver (left for later by the user), two displays (none at hand).
+
+This review was done by the session that built the change; the user looked at the real screens.

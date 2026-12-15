@@ -16,7 +16,7 @@ public final class Permissions: ObservableObject {
         case allowed
     }
 
-    /// Screen Recording: needed for window pictures only; the switcher works without it.
+    /// Screen Recording: needed for screenshots and for window pictures; the switcher works without it.
     @Published public private(set) var screenRecording: ScreenRecording
     private var askedForScreenRecording = false
     private var screenRecordingTimer: Timer?
@@ -27,6 +27,12 @@ public final class Permissions: ObservableObject {
     public init() {
         accessibilityGranted = AXIsProcessTrusted()
         screenRecording = CGPreflightScreenCaptureAccess() ? .allowed : .missing
+    }
+
+    /// A fixed state, for snapshots.
+    public init(accessibility: Bool = true, screenRecording: ScreenRecording) {
+        accessibilityGranted = accessibility
+        self.screenRecording = screenRecording
     }
 
     // MARK: Screen Recording

@@ -2,6 +2,8 @@ import AppKit
 import AraCore
 import AraDesign
 import AraPlatform
+import CaptureCore
+import CapturePlatform
 import Combine
 import SwiftUI
 import SwitcherCore
@@ -10,10 +12,17 @@ import UniformTypeIdentifiers
 
 /// The pages of the settings: the app itself, then those of each utility.
 enum SettingsCategory: String, CaseIterable {
-    case general, shortcuts, windows, search, exceptions
+    case general, shortcuts, windows, search, exceptions, capture
 
     /// The utility a page belongs to; nil for the app itself.
-    var utility: String? { self == .general ? nil : "Window Switcher" }
+    var utility: String? {
+        switch self {
+        case .general: nil
+        case .shortcuts, .windows, .search, .exceptions: Self.switcher
+        case .capture: "Screenshots"
+        }
+    }
+    static let switcher = "Window Switcher"
 
     var title: String {
         switch self {
@@ -22,6 +31,7 @@ enum SettingsCategory: String, CaseIterable {
         case .windows: "Windows"
         case .search: "Search"
         case .exceptions: "Exceptions"
+        case .capture: "Capture"
         }
     }
 
@@ -32,6 +42,7 @@ enum SettingsCategory: String, CaseIterable {
         case .windows: "rectangle.on.rectangle"
         case .search: "magnifyingglass"
         case .exceptions: "nosign.app"
+        case .capture: "camera.viewfinder"
         }
     }
 }
@@ -59,7 +70,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     init(
         store: SettingsStore, recorder: ShortcutRecorder, login: LoginItem = LoginItem(), browsers: BrowserAccess,
-        windows: AppWindows, showPermissions: @escaping () -> Void
+        permissions: Permissions, windows: AppWindows, showPermissions: @escaping () -> Void
     ) {
         self.recorder = recorder
         self.login = login
@@ -78,7 +89,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         sidebar.maximumThickness = Self.sidebarWidth
         split.addSplitViewItem(sidebar)
         split.addSplitViewItem(NSSplitViewItem(viewController: Self.host(SettingsDetail(
-            navigation: navigation, store: store, recorder: recorder, login: login, browsers: browsers,
+            navigation: navigation, store: store, recorder: recorder, login: login, browsers: browsers, permissions: permissions,
             actions: SettingsActions(
                 showPermissions: showPermissions, quit: { NSApp.terminate(nil) },
                 allowBrowser: { [weak self] in self?.allowBrowser($0) },
@@ -223,11 +234,12 @@ struct SettingsDetail: View {
     @ObservedObject var recorder: ShortcutRecorder
     @ObservedObject var login: LoginItem
     @ObservedObject var browsers: BrowserAccess
+    @ObservedObject var permissions: Permissions
     var actions = SettingsActions()
 
     var body: some View {
         Form {
-            if navigation.category.utility != nil, let reason = recorder.offReason() { offNotice(reason) }
+            if navigation.category.utility == SettingsCategory.switcher, let reason = recorder.offReason() { offNotice(reason) }
             switch navigation.category {
             case .general: GeneralPage(store: store, login: login, needsPermission: recorder.needsPermission(), actions: actions)
             case .shortcuts:
@@ -237,6 +249,8 @@ struct SettingsDetail: View {
             case .windows: WindowsPage(store: store)
             case .search: Section { BrowserTabRows(isOn: $store.switcher.findsTabs, browsers: browsers, actions: actions) }
             case .exceptions: Section { ExceptionRows(exceptions: $store.switcher.exceptions) }
+            case .capture:
+                CapturePage(store: store, recorder: recorder, screenRecording: permissions.screenRecording, showPermissions: actions.showPermissions)
             }
         }
         .formStyle(.grouped)
@@ -428,6 +442,152 @@ private enum AppIcon {
     }
 }
 
+private struct ShortcutFieldButton: View {
+    let symbol: String
+    let help: String
+    let spoken: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Image(systemName: symbol) }
+            .buttonStyle(.borderless)
+            .help(help)
+            .accessibilityLabel(spoken)
+    }
+}
+
+/// Shows a shortcut and records another one when clicked.
+private struct ShortcutField: View {
+    let purpose: ShortcutPurpose
+    let shortcut: KeyCombo?
+    @ObservedObject var recorder: ShortcutRecorder
+
+    private var isRecording: Bool { recorder.recording == purpose }
+    private var isPlaceholder: Bool { isRecording ? recorder.held.isEmpty : shortcut == nil }
+
+    var body: some View {
+        Button { recorder.start(purpose) } label: {
+            Text(text)
+                .font(.system(size: 13, weight: isPlaceholder ? .regular : .medium))
+                .foregroundStyle(isPlaceholder ? .secondary : .primary)
+                .frame(minWidth: 120)
+                .padding(.vertical, Tokens.Space.xs)
+                .padding(.horizontal, Tokens.Space.sm)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(isRecording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isRecording ? 2 : 1)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isRecording ? "Press a shortcut" : "Shortcut for \(purpose.phrase), \(shortcut?.spoken ?? "none")")
+        .accessibilityHint("Records another shortcut")
+    }
+
+    private var text: String {
+        guard isRecording else { return shortcut?.display ?? "Add Shortcut" }
+        return recorder.held.isEmpty ? "Press a shortcut" : recorder.held.symbols + "…"
+    }
+}
+
+/// Everything about capturing the screen.
+private struct CapturePage: View {
+    @ObservedObject var store: SettingsStore
+    @ObservedObject var recorder: ShortcutRecorder
+    let screenRecording: Permissions.ScreenRecording
+    let showPermissions: () -> Void
+
+    var body: some View {
+        if screenRecording != .allowed {
+            Section {
+                Label {
+                    LabeledContent {
+                        Button("Permissions…", action: showPermissions)
+                    } label: {
+                        Text(screenRecording == .missing
+                            ? "Screenshots are off until Screen Recording is allowed." : "Screenshots are off until AraUtils is restarted.")
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+        }
+        Section("Shortcuts") {
+            ForEach(CaptureKind.allCases, id: \.self) { CaptureShortcutRow(kind: $0, store: store, recorder: recorder) }
+        }
+        Section("After Capturing") {
+            Picker("Captures are", selection: $store.capture.destination) {
+                Text("Copied").tag(CaptureDestination.copy)
+                Text("Saved").tag(CaptureDestination.save)
+                Text("Copied and saved").tag(CaptureDestination.copyAndSave)
+            }
+            if store.capture.destination.saves {
+                LabeledContent {
+                    Button("Choose…", action: chooseFolder).accessibilityLabel("Choose another folder")
+                } label: {
+                    Text("Folder")
+                    Text(CaptureStore().name(of: store.capture.folder)).help(store.capture.folder ?? CaptureStore.standardFolder.path)
+                }
+            }
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.directoryURL = store.capture.folder.map { URL(fileURLWithPath: $0) } ?? CaptureStore.standardFolder.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Choosing the default one is going back to it, so that it is created again if it goes.
+        let isStandard = url.standardizedFileURL.path == CaptureStore.standardFolder.standardizedFileURL.path
+        store.capture.folder = isStandard ? nil : url.path
+    }
+}
+
+private struct CaptureShortcutRow: View {
+    let kind: CaptureKind
+    @ObservedObject var store: SettingsStore
+    @ObservedObject var recorder: ShortcutRecorder
+
+    private var purpose: ShortcutPurpose { ShortcutPurpose(kind) }
+    private var shortcut: KeyCombo? { store.capture.shortcuts[kind] }
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: Tokens.Space.sm) {
+                if !recorder.isRecording { buttons }
+                ShortcutField(purpose: purpose, shortcut: shortcut, recorder: recorder)
+            }
+        } label: {
+            Text(kind == .area ? "Capture area" : "Capture full screen")
+            if let refusal = recorder.refusal, recorder.refusedScope == purpose {
+                Text.problem(refusal, .red)
+            } else if recorder.recording == purpose {
+                Text("Press Escape to cancel.")
+            } else {
+                Text(kind == .area ? "Drag over an area, or press Space and click a window." : "The screen the pointer is on.")
+                if let shortcut, let warning = recorder.warning(about: shortcut, for: purpose) { Text.problem(warning, .orange) }
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if let standard = CaptureSettings.defaultShortcuts[kind], shortcut != standard {
+            ShortcutFieldButton(symbol: "arrow.counterclockwise", help: "Use \(standard.display) again", spoken: "Use \(standard.spoken) again") {
+                recorder.choose(standard, for: purpose)
+            }
+        }
+        if shortcut != nil {
+            ShortcutFieldButton(symbol: "xmark.circle.fill", help: "Remove this shortcut", spoken: "Remove the shortcut for \(purpose.phrase)") {
+                recorder.choose(nil, for: purpose)
+            }
+        }
+    }
+}
+
 /// What a shortcut is for, how to use it, and the field that records it.
 private struct ShortcutRow: View {
     let scope: SwitcherScope
@@ -435,24 +595,24 @@ private struct ShortcutRow: View {
     @ObservedObject var recorder: ShortcutRecorder
 
     private var shortcut: KeyCombo? { store.switcher.shortcuts[scope] }
-    private var isRecording: Bool { recorder.recording == scope }
-    private var isPlaceholder: Bool { isRecording ? recorder.held.isEmpty : shortcut == nil }
+    private var purpose: ShortcutPurpose { ShortcutPurpose(scope) }
+    private var isRecording: Bool { recorder.recording == purpose }
 
     var body: some View {
         LabeledContent {
             HStack(spacing: Tokens.Space.sm) {
                 if !recorder.isRecording { resetButton }
-                field
+                ShortcutField(purpose: purpose, shortcut: shortcut, recorder: recorder)
             }
         } label: {
             Text(scope.title)
-            if let refusal = recorder.refusal, recorder.refusedScope == scope {
+            if let refusal = recorder.refusal, recorder.refusedScope == purpose {
                 Text.problem(refusal, .red)
             } else if isRecording {
                 Text("Press Escape to cancel.")
             } else {
                 Text(explanation)
-                if let shortcut, let warning = recorder.warning(about: shortcut, for: scope) {
+                if let shortcut, let warning = recorder.warning(about: shortcut, for: purpose) {
                     Text.problem(warning, .orange)
                 }
             }
@@ -471,35 +631,7 @@ private struct ShortcutRow: View {
     }
 
     private func button(_ symbol: String, help: String, spoken: String, _ new: KeyCombo?) -> some View {
-        Button { recorder.choose(new, for: scope) } label: { Image(systemName: symbol) }
-            .buttonStyle(.borderless)
-            .help(help)
-            .accessibilityLabel(spoken)
-    }
-
-    private var field: some View {
-        Button { recorder.start(scope) } label: {
-            Text(fieldText)
-                .font(.system(size: 13, weight: isPlaceholder ? .regular : .medium))
-                .foregroundStyle(isPlaceholder ? .secondary : .primary)
-                .frame(minWidth: 120)
-                .padding(.vertical, Tokens.Space.xs)
-                .padding(.horizontal, Tokens.Space.sm)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(isRecording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isRecording ? 2 : 1)
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isRecording ? "Press a shortcut" : "Shortcut for \(scope.phrase), \(shortcut?.spoken ?? "none")")
-        .accessibilityHint("Records another shortcut")
-    }
-
-    private var fieldText: String {
-        guard isRecording else { return shortcut?.display ?? "Add Shortcut" }
-        return recorder.held.isEmpty ? "Press a shortcut" : recorder.held.symbols + "…"
+        ShortcutFieldButton(symbol: symbol, help: help, spoken: spoken) { recorder.choose(new, for: purpose) }
     }
 
     private var explanation: String {

@@ -23,6 +23,12 @@ See `docs/research/screen-capture-on-macos.md` for the macOS side and `docs/scre
 
 *Fallback* if 150 ms cannot be met: the selection can be drawn over the live screen until the picture arrives. The wait is then not felt, and what is captured is still the moment of the shortcut, or shortly after.
 
+*Measured* (task 1.2, 2026-12-14, built-in display of 1470 × 956 points at 2×, debug build, `scripts/live-check.sh capture`): ten runs took 60, 26, 31, 28, 32, 30, 28, 53, 37 and 43 ms, median 32. The picture has 2940 × 1912 pixels, the display's own. Clear panels left the pixels below them unchanged, and a menu open in another app stayed open. The fallback is not needed. Not measured: more than one display, as only one was connected.
+
+*Found in the live check* (same day): a nonactivating panel that becomes key makes AppKit report AraUtils as active, but macOS sends no activation, the menu bar stays with the app in front and the keyboard goes back to it; the check judges by what macOS says. The pointer of an app that is not active is ignored by macOS unless the private connection property `SetsCursorInBackground` is set (`PrivateSymbols.allowPointerInBackground`, optional), and even then the crosshair takes effect only once the panel has the keyboard, about 50 ms after the shortcut. Until then the pointer is the one it was.
+
+A picture that never comes would leave clear panels taking every click, without the keyboard for Escape. After 3 s without an answer the capture therefore counts as failed.
+
 If one display fails, the capture fails as a whole. A display that stays live among frozen ones would look like a bug.
 
 **3. A pure session machine.** `CaptureMachine` has the states of `ux.md` (`idle`, `freezing`, `choosingArea`, `dragging`, `choosingWindow`, `delivering`) and turns inputs (a `pointerDown` while still freezing starts the drag as soon as the picture is there; `trigger`, `frozen`, `pointerDown/Moved/Up`, `space`, `back`, `interrupted`, `failed`) into effects (`freeze`, `showOverlay`, `hideOverlay`, `updateSelection`, `highlight`, `deliver`, `report`). A session number discards pictures that arrive after the session ended.

@@ -1,6 +1,6 @@
 # Architecture
 
-AraUtils is one menu-bar app that hosts several utilities. The window switcher is the first; screenshot tools come later. Target: macOS 26, Apple Silicon, Swift 6 language mode, Swift Package Manager only (builds with the Command Line Tools; Xcode is not required).
+AraUtils is one menu-bar app that hosts several utilities. The window switcher came first, screen capture second. Target: macOS 26, Apple Silicon, Swift 6 language mode, Swift Package Manager only (builds with the Command Line Tools; Xcode is not required).
 
 ## Principles
 
@@ -19,6 +19,9 @@ AraUtils (executable)        composition root, menu bar, onboarding, snapshot mo
  │   └─ AraPlatform          hotkeys, modifier watcher,        │ SwitcherCore
  │                           permissions, private symbols     ─┘
  ├─ SwitcherCore             catalog, session machine, coordinator, layout (pure)
+ ├─ CaptureUI                overlay, confirmation (AppKit)   ─┐ implement protocols from
+ ├─ CapturePlatform          freezing, windows, PNG, files    ─┘ CaptureCore
+ ├─ CaptureCore              session machine, geometry, settings, coordinator (pure)
  ├─ AraDesign                design tokens, shared HUD pieces
  └─ AraCore                  logging, key and modifier value types, small utilities
 ```
@@ -34,6 +37,9 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 | `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SearchLayout`, `WindowSearch`, `BrowserWindowPairing`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, `DockBadge`, boundary protocols | unit tests (the bulk of the suite) |
 | `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache`, `BrowserScripting`, `BrowserTabService`, `BrowserAccess`, `DockBadges`, `FileOpener` | live; browser scripting against a fake browser |
 | `SwitcherUI` | `SwitcherPanelController`, `TileView`, `SearchFieldView`, `TabRowView`, `SearchKeyboard`, fixtures | snapshot gallery |
+| `CaptureCore` | `CaptureMachine`, `CaptureCoordinator`, `SelectionGeometry`, `WindowChoice`, `CaptureSettings`, `CaptureShortcutRules`, `CaptureFileName`, `CaptureNotice`, boundary protocols | unit tests |
+| `CapturePlatform` | `ScreenFreezer`, `SystemScreen`, `PNGEncoder`, `Clipboard`, `CaptureStore`, `Interruptions` | unit tests for encoding, clipboard and files; live check |
+| `CaptureUI` | `CaptureOverlayController`, `OverlayView`, `CaptureNoticeController`, fixtures | snapshot gallery; tests for the size label |
 | `AraUtils` | `AppDelegate`, `MenuBarController`, `OnboardingWindow`, `SettingsStore`, `SettingsWindow`, `ShortcutRecorder`, `ShortcutControl`, `SnapshotRunner` | unit tests for recording and shortcut control; launch + snapshots |
 
 ## Switcher data flow
@@ -73,6 +79,12 @@ An app without windows is a `WindowSnapshot` with `isApp` and an id made from it
 macOS lists only the front tab of a window with tabs, except while it is minimised; `WindowReconciler.tabsBehind` then tells the others by their missing entry in the census.
 
 `DockBadges` reads the Dock's accessibility tree in the background when a session starts and every two seconds while it is open; the panel shows the last known badges until then. The content view takes part in drags of any kind to learn where the pointer is. `FileOpener` finds out in the background which apps open the dragged files, by their names only: looking into a file could make macOS ask for access to its folder.
+
+## Capture data flow
+
+A capture shortcut puts clear panels over every display at once, so clicks are ours from the first moment, and asks ScreenCaptureKit for one picture per display and the WindowServer for its list of windows, both off the main thread. Once all pictures are there, the panels show them dimmed and one of them takes the keyboard, without activating AraUtils. `CaptureMachine` turns pointer and keys into a target; the panels go before anything is delivered. A window is captured again by itself, or cut from the frozen picture when that fails. Deliveries run one after the other: cut and PNG encoding away from the main thread, then clipboard, then file, then the confirmation in the corner. A picture that does not come within 3 s counts as failed, so the clear panels can never lock the user out.
+
+`ShortcutRecorder` records for either utility (`ShortcutPurpose`) and refuses a shortcut that the other one uses, also with ⇧, which steps backwards in the switcher. Capture shortcuts need no Accessibility and are registered by `CaptureShortcuts` on their own; opening the switcher ends a capture.
 
 ## Own windows
 

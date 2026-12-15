@@ -22,15 +22,11 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates an
 
 ## Screenshot tools
 
-Modelled on what makes Shottr pleasant: instant capture, precise selection, quick annotation, nothing in the way.
+In the spirit of Shottr: instant capture, precise selection, quick annotation, nothing in the way. Their steps, from the basics to the advanced ones, are in their own [roadmap](screen-capture-roadmap.md).
 
-| # | Change | Scope |
-|---|---|---|
-| 9 | `capture-area` | Global shortcut, crosshair area selection with magnifier and pixel dimensions, window and full-screen capture, copy to clipboard and save; its own pages in the settings |
-| 10 | `capture-editor` | Lightweight editor: arrows, boxes, text, blur/pixelate, crop, colour picker |
-| 11 | `capture-extras` | Scrolling capture, pin a capture on screen, text recognition, measure distances, history |
-
-Shared pieces already in place for these: `HotkeyCenter`, `Permissions`, design tokens, the HUD panel, the snapshot gallery, and the ScreenCaptureKit service from iteration 2.
+| # | Change | Scope | Status |
+|---|---|---|---|
+| 9 | `capture-area` | Capture an area, a window or the full screen on a frozen screen; copy, save or both; its own page in the settings | Being built |
 
 ## Cross-cutting
 

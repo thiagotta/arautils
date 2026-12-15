@@ -10,6 +10,8 @@ final class SetupStatus: ObservableObject {
     @Published var exceptedApp: String?
     /// Optional shortcuts macOS did not give us, as shown to the user.
     @Published var unavailableShortcuts: [String] = []
+    /// Capture shortcuts macOS did not give us, as shown to the user.
+    @Published var unavailableCaptures: [String] = []
     /// The name of another running switcher that uses ⌥⇥ by default.
     @Published private(set) var otherSwitcher: String?
 

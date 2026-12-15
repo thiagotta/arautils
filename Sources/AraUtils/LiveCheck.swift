@@ -38,6 +38,7 @@ enum LiveCheck {
 
     private static func checks() async {
         print("AraUtils live check")
+        if CommandLine.arguments.contains("capture") { return await checkCapture() }
         guard AXIsProcessTrusted() else { return report(false, "Accessibility is allowed for AraUtils") }
         // Behind the lock screen macOS does not say which windows there are.
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
@@ -247,7 +248,7 @@ enum LiveCheck {
         report(listed() == nil && NSApp.activationPolicy() == .accessory, "Without a window it is not in the Dock")
 
         let controller = SettingsWindowController(
-            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(), windows: windows, showPermissions: {}
+            store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(), permissions: Permissions(), windows: windows, showPermissions: {}
         )
         controller.show()
         report(await wait { NSApp.activationPolicy() == .regular && controller.window.isVisible }, "With the settings open it is")

@@ -1,4 +1,5 @@
 import AraCore
+import CaptureCore
 import Combine
 import Foundation
 import ServiceManagement
@@ -16,6 +17,12 @@ final class SettingsStore: ObservableObject {
             for (key, value) in switcher.stored { defaults?.set(value, forKey: key) }
         }
     }
+    @Published var capture: CaptureSettings {
+        didSet {
+            guard capture != oldValue else { return }
+            for (key, value) in capture.stored { defaults?.set(value, forKey: key) }
+        }
+    }
     @Published var showsMenuBarIcon: Bool {
         didSet { defaults?.set(showsMenuBarIcon, forKey: Self.menuBarIconKey) }
     }
@@ -24,6 +31,7 @@ final class SettingsStore: ObservableObject {
     init(defaults: UserDefaults?) {
         self.defaults = defaults
         switcher = SwitcherSettings(reading: { defaults?.object(forKey: $0) })
+        capture = CaptureSettings(reading: { defaults?.object(forKey: $0) })
         showsMenuBarIcon = defaults?.object(forKey: Self.menuBarIconKey) as? Bool ?? true
     }
 }

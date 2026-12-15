@@ -33,6 +33,8 @@ final class SwitcherFeature {
     var unavailable: Set<SwitcherScope> { control.unavailable }
     /// The user wants to allow the browsers whose tabs a search is missing.
     var onAllowTabs: (([String]) -> Void)?
+    /// The switcher is about to open, or is open already.
+    var onOpen: (() -> Void)?
     /// Called when any of this changed by itself.
     var onStatusChange: (() -> Void)?
 
@@ -79,7 +81,8 @@ final class SwitcherFeature {
 
         source.onAppTracked = { [icons] application in icons.warm(application) }
         source.onChange = { [weak coordinator] in coordinator?.catalogDidChange() }
-        keyboard.onTrigger = { [weak coordinator] direction, scope, time in
+        keyboard.onTrigger = { [weak self, weak coordinator] direction, scope, time in
+            self?.onOpen?()
             coordinator?.trigger(direction, scope: scope, pressedAt: time)
         }
         keyboard.onMove = { [weak coordinator] direction in coordinator?.move(direction) }
@@ -130,7 +133,10 @@ final class SwitcherFeature {
     }
 
     /// Opens the switcher with the search field, from the menu.
-    func search() { coordinator?.openSearch() }
+    func search() {
+        onOpen?()
+        coordinator?.openSearch()
+    }
 
     /// Lists the open windows of AraUtils itself.
     func setOwnWindows(_ windows: AppWindows) {

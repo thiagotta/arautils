@@ -31,6 +31,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | `type.count` | 10 semibold, monospaced digits, white | badge of an app |
 | `type.desktopNumber` | 11 bold, monospaced digits, white | number in the desktop badge |
 | `type.search` | 17 regular | search field |
+| `type.measure` | 11 medium, monospaced digits, white | size of a selection |
 | `type.section` | 11 semibold, secondary colour | heading among results |
 | `type.caption` | 11 regular, secondary colour | address of a tab, notes in the panel |
 | `type.empty` | 13 regular, secondary colour | empty-state line |
@@ -57,6 +58,8 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Hairline | `separatorColor`, 1 physical pixel |
 | Thumbnail outline | hairline, drawn on the edge of every thumbnail |
 | Badge fill | black at 65% in both appearances, white symbol, hairline white outline at 50% |
+| Capture dimming (`captureDim`) | black at 25%, in both appearances |
+| Capture edge (`captureEdge`, `captureEdgeOutline`) | white, 1 pt (2 pt under Increase Contrast), with a black hairline outside |
 
 ### Motion
 
@@ -64,6 +67,8 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 |---|---|---|
 | `motion.showDelay` | 100 ms | default delay before the switcher appears, measured from key press; the user can choose 0, 200 or 300 ms |
 | `motion.hotPath` | none | summon, selection, dismiss |
+| `motion.confirmation` | 2 s | how long a confirmation stays |
+| `motion.problem` | 5 s | how long a problem stays |
 | `motion.standard` | 200 ms ease-out | non-hot-path transitions |
 
 ## Patterns
@@ -109,6 +114,16 @@ A field of 36 pt, `radius.tile`, with a magnifier, above the tiles; the panel's 
 What matched is bold and the rest of that text turns secondary. If the match would be cut off, the text starts with "…" shortly before it.
 
 A note below the results, outside what scrolls: one caption line and one small button.
+
+### Capture overlay
+
+One borderless panel per display, above everything including the menu bar. Clear until the frozen picture is there, then the picture at its exact size under `captureDim`. What is chosen is not dimmed: an area has the capture edge around it, a window `selectionFill` and the selection ring. The edge lies outside the selection, and inside the display where the two meet.
+
+The size is a capsule in the badge fill, `type.measure`, 20 pt high, `space.sm` below the lower right corner of the selection; above it when there is no room below, and inside when there is none at all. Crosshair for an area, arrow for a window. No animation.
+
+### Confirmation in the corner
+
+HUD background with `radius.tile` and `space.sm` padding, `space.lg` from the lower right corner of the visible area. The picture fits into 200 × 120 pt and is never enlarged, with `radius.thumb` and the thumbnail outline; one line below in `type.tileTitle`. A problem has no picture but a red `exclamationmark.triangle.fill` and as many lines as it needs, 280 pt wide. Takes no clicks, appears and goes without animation.
 
 ### Onboarding / permission window
 

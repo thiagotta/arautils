@@ -5,6 +5,7 @@
 # only; it opens for a few seconds, and pictures of it are left in .build/live-check.
 # `live-check.sh search` checks only the panel while searching.
 # `live-check.sh drag` drags a file of the test app over the panel; it moves the pointer for a few seconds.
+# `live-check.sh capture` checks only capturing the screen, which needs Screen Recording instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

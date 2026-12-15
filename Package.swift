@@ -17,19 +17,27 @@ let package = Package(
         .target(name: "SwitcherPlatform", dependencies: ["SwitcherCore", "AraPlatform", "AraCore"]),
         .target(name: "SwitcherUI", dependencies: ["SwitcherCore", "AraDesign", "AraCore"]),
 
+        // Screen capture
+        .target(name: "CaptureCore", dependencies: ["AraCore"]),
+        .target(name: "CapturePlatform", dependencies: ["CaptureCore", "AraPlatform", "AraCore"]),
+        .target(name: "CaptureUI", dependencies: ["CaptureCore", "AraDesign", "AraCore"]),
+
         // Gives macOS its shortcuts back if AraUtils ends without doing so
         .executableTarget(name: "arautils-guard", dependencies: ["AraCore", "AraPlatform"], path: "Sources/ShortcutGuard"),
 
         .executableTarget(
             name: "AraUtils",
-            dependencies: ["AraCore", "AraDesign", "AraPlatform", "SwitcherCore", "SwitcherPlatform", "SwitcherUI"]
+            dependencies: ["AraCore", "AraDesign", "AraPlatform", "SwitcherCore", "SwitcherPlatform", "SwitcherUI", "CaptureCore", "CapturePlatform", "CaptureUI"]
         ),
 
         .testTarget(name: "AraCoreTests", dependencies: ["AraCore"]),
         .testTarget(name: "SwitcherCoreTests", dependencies: ["SwitcherCore", "AraCore"]),
-        .testTarget(name: "AraUtilsTests", dependencies: ["AraUtils", "SwitcherCore", "AraPlatform", "AraCore"]),
+        .testTarget(name: "AraUtilsTests", dependencies: ["AraUtils", "SwitcherCore", "CaptureCore", "AraPlatform", "AraCore"]),
         .testTarget(name: "SwitcherPlatformTests", dependencies: ["SwitcherPlatform", "SwitcherCore"]),
         .testTarget(name: "SwitcherUITests", dependencies: ["SwitcherUI", "SwitcherCore"]),
+        .testTarget(name: "CaptureCoreTests", dependencies: ["CaptureCore", "AraCore"]),
+        .testTarget(name: "CapturePlatformTests", dependencies: ["CapturePlatform", "CaptureCore"]),
+        .testTarget(name: "CaptureUITests", dependencies: ["CaptureUI", "CaptureCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

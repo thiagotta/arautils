@@ -37,9 +37,26 @@ Hold ⌥, press ⇥, let go: you are in the window you wanted. Not just the app,
 </picture>
 </div>
 
+## Screenshots
+
+Press ⇧⌘2, drag over what you want to show, paste it. The screen stands still while you choose.
+
+- **An area, a window or the whole screen.** Space switches to windows, ⇧⌘1 takes the screen.
+- **Sharp at its size.** Pixel-exact, and pasted at the size you saw it.
+- **Copied, saved or both**, without the app you were in losing its place.
+
+[All keys and options →](docs/screen-capture.md)
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/capture-dark.png">
+  <img src="docs/images/capture-light.png" width="560" alt="Choosing an area: the screen dimmed, the chosen part bright with a white edge and its size below it">
+</picture>
+</div>
+
 ## Coming next
 
-**Screenshot tools**: capture, annotate and pin, in the spirit of Shottr. See the [roadmap](docs/roadmap.md).
+Text recognition, an editor and pinning for screenshots, in the spirit of Shottr. See the [roadmap](docs/screen-capture-roadmap.md).
 
 ## Get it
 
@@ -52,7 +69,7 @@ scripts/make-signing-identity.sh   # once, so permissions survive rebuilds
 scripts/run.sh                     # build, sign and launch
 ```
 
-On first launch it asks for the **Accessibility** permission, which it needs to see and focus windows. **Screen Recording** is optional and adds the window pictures.
+On first launch it asks for the **Accessibility** permission, which it needs to see and focus windows. **Screen Recording** is needed for screenshots and adds the window pictures; window switching works without it.
 
 Want to work on it? Start with [docs/development.md](docs/development.md).
 

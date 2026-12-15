@@ -1,12 +1,14 @@
 import AppKit
 import AraCore
 import AraPlatform
+import CaptureCore
+import CaptureUI
 import SwitcherCore
 import SwitcherPlatform
 import SwiftUI
 import SwitcherUI
 
-/// Renders every switcher state from fixtures to PNG files for design review.
+/// Renders every surface from fixtures to PNG files for design review.
 /// Needs no permissions. Liquid Glass cannot be drawn offscreen, so the panel uses its opaque
 /// background here; glass is checked in the running app.
 @MainActor
@@ -118,7 +120,8 @@ enum SnapshotRunner {
                 }
             }
         }
-        return written == (cases.count + searches.count) * 2 + 16 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
+        let capturesExpected = renderCaptures(in: directory, written: &written)
+        return written == capturesExpected + (cases.count + searches.count) * 2 + 16 + (settingsStates().count + SettingsCategory.allCases.count) * 2 ? 0 : 1
     }
 
     /// Searches among the fixtures. The browsers are those whose tabs are missing.
@@ -128,6 +131,50 @@ enum SnapshotRunner {
         ("tabs", "example", 14, true, []), ("icons", "re", 14, false, []), ("apps", "m", 5, true, []), ("many", "a", 40, true, []), ("nothing", "xyzzy", 14, true, ["Safari"]),
     ]
 
+    /// Returns how many there should be.
+    private static func renderCaptures(in directory: URL, written: inout Int) -> Int {
+        var expected = 0
+        func count(_ isWritten: Bool, _ url: URL) {
+            expected += 1
+            guard isWritten else { return }
+            print(url.path)
+            written += 1
+        }
+        for (name, highlight) in CaptureFixtures.highlights {
+            for (isDark, hasContrast, suffix) in [(false, false, "light"), (true, false, "dark"), (false, true, "contrast")] {
+                // Only these two have something that changes.
+                if hasContrast, name != "dragging", name != "window" { continue }
+                let url = directory.appendingPathComponent("capture-\(name)-\(suffix).png")
+                let image = CaptureFixtures.overlay(highlight, darkScreen: isDark, increasedContrast: hasContrast)
+                let png = image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+                count(png.map { (try? $0.write(to: url)) != nil } ?? false, url)
+            }
+        }
+        let folder = "Screenshots"
+        let notices: [(String, CaptureNotice, CGSize?)] = [
+            ("wide", .copied, CGSize(width: 200, height: 24)), ("tall", .copied, CGSize(width: 30, height: 120)),
+            ("tiny", .copied, CGSize(width: 4, height: 4)), ("screen", .copied, CGSize(width: 184, height: 120)),
+            ("saved", .saved(folder: folder), CGSize(width: 200, height: 112)),
+            ("both", .copiedAndSaved(folder: folder), CGSize(width: 90, height: 60)),
+            ("long-folder", .copiedAndSaved(folder: "A folder with quite a long name for pictures"), CGSize(width: 200, height: 112)),
+            ("copied-instead", .copiedInstead(folder: folder), nil), ("not-saved", .copiedNotSaved(folder: folder), nil),
+            ("not-copied", .notCopied, nil), ("saved-not-copied", .savedNotCopied(folder: folder), nil), ("lost", .lost, nil),
+            ("failed", .captureFailed, nil),
+        ]
+        for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            guard let appearance = NSAppearance(named: appearanceName) else { continue }
+            for (name, notice, size) in notices {
+                let view = CaptureFixtures.notice(notice, preview: size)
+                let canvas = BackdropView(frame: NSRect(x: 0, y: 0, width: view.frame.width + 48, height: view.frame.height + 48))
+                view.setFrameOrigin(NSPoint(x: 24, y: 24))
+                canvas.addSubview(view)
+                let url = directory.appendingPathComponent("notice-\(name)-\(suffix).png")
+                count(write(canvas, appearance: appearance, to: url), url)
+            }
+        }
+        return expected
+    }
+
     private static func settingsStates() -> [(String, AnyView)] {
         func general(_ login: LoginItem = LoginItem(), icon: Bool = true) -> AnyView {
             let store = SettingsStore(defaults: nil)
@@ -136,13 +183,13 @@ enum SnapshotRunner {
         }
         func page(
             _ category: SettingsCategory, _ store: SettingsStore, _ recorder: ShortcutRecorder = ShortcutRecorder(),
-            login: LoginItem = LoginItem(), browsers: BrowserAccess = BrowserAccess()
+            login: LoginItem = LoginItem(), browsers: BrowserAccess = BrowserAccess(), screenRecording: Permissions.ScreenRecording = .allowed
         ) -> AnyView {
             let navigation = SettingsNavigation()
             navigation.category = category
             // What the window has beside the sidebar and below the title bar.
             return AnyView(
-                SettingsDetail(navigation: navigation, store: store, recorder: recorder, login: login, browsers: browsers)
+                SettingsDetail(navigation: navigation, store: store, recorder: recorder, login: login, browsers: browsers, permissions: Permissions(screenRecording: screenRecording))
                     .frame(width: SettingsWindowController.size.width - SettingsWindowController.sidebarWidth, height: SettingsWindowController.size.height - 52)
             )
         }
@@ -168,7 +215,36 @@ enum SnapshotRunner {
             system.shortcuts = { [KeyCombo(keyCode: keyCode, modifiers: .control)] }
             return ShortcutRecorder(system: system)
         }
+        func capture(
+            _ recorder: ShortcutRecorder = ShortcutRecorder(), screenRecording: Permissions.ScreenRecording = .allowed,
+            _ change: (inout CaptureSettings) -> Void = { _ in }
+        ) -> AnyView {
+            let store = SettingsStore(defaults: nil)
+            change(&store.capture)
+            return page(.capture, store, recorder, screenRecording: screenRecording)
+        }
+        func recorderWithTakenKeys() -> ShortcutRecorder {
+            var system = ShortcutRecorder.System()
+            system.shortcuts = { [KeyCombo(keyCode: 21, modifiers: [.command, .shift])] }
+            return ShortcutRecorder(system: system)
+        }
         return [
+            ("capture", capture()),
+            ("capture-saved", capture { $0.destination = .save }),
+            ("capture-both", capture {
+                $0.destination = .copyAndSave
+                $0.folder = "/Applications"
+                $0.setShortcut(nil, for: .fullScreen)
+                $0.setShortcut(KeyCombo(keyCode: 19, modifiers: [.command, .option]), for: .area)
+            }),
+            ("capture-recording", capture(ShortcutRecorder(recording: .captureArea, held: [.command, .shift]))),
+            ("capture-refused", capture(ShortcutRecorder(
+                recording: .captureArea,
+                refusal: "macOS uses ⇧⌘4 itself. Switch it off in System Settings > Keyboard > Keyboard Shortcuts > Screenshots, or choose another."
+            ))),
+            ("capture-conflict", capture(recorderWithTakenKeys()) { $0.setShortcut(KeyCombo(keyCode: 21, modifiers: [.command, .shift]), for: .area) }),
+            ("capture-no-permission", capture(screenRecording: .missing) { $0.destination = .copyAndSave }),
+            ("capture-restart", capture(screenRecording: .allowedAfterRestart)),
             ("general", general()),
             ("general-changed", general(LoginItem(state: .on), icon: false)),
             ("general-approval", general(LoginItem(state: .needsApproval))),
@@ -236,7 +312,7 @@ enum SnapshotRunner {
     private static func renderSettingsWindow(appearance: NSAppearance, suffix: String, in directory: URL) -> Int {
         let controller = SettingsWindowController(
             store: SettingsStore(defaults: nil), recorder: ShortcutRecorder(), browsers: BrowserAccess(entries: allowedBrowsers),
-            windows: AppWindows(setInDock: { _ in }), showPermissions: {}
+            permissions: Permissions(screenRecording: .allowed), windows: AppWindows(setInDock: { _ in }), showPermissions: {}
         )
         controller.window.appearance = appearance
         var written = 0

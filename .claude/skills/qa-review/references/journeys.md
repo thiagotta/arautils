@@ -91,3 +91,13 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 4. Drag a file, hold ⌥, press ⇥, point at a window, also at its icon, let go of ⌥, drop. → The selection follows, it lands in that window. Again with Escape and ⌥ still held: the switcher goes and the drag is cancelled. Again, let go of ⌥ over another app and press Escape: the drag is cancelled, its window in front. *Caught: Escape did not reach the drag, neither in the switcher nor after it; icons interrupted it.*
 5. After each of these, the switcher is gone. *Caught: twice it stayed, with grey tiles.*
 6. Drop a picture on a tile of Preview, then on one of Calculator. → It opens; nothing happens.
+
+## Screen capture
+
+1. ⇧⌘2 in another app, drag, let go, paste into Preview. → Same pixels at the size you saw; the app stays in front, its menu bar too.
+2. ⇧⌘2, Space, click a window that is half covered. → Only that window, whole, no shadow.
+3. ⇧⌘1. → The display the pointer is on, at once; the picture in the corner for two seconds.
+4. Two captures within two seconds. → The first confirmation is not in the second capture.
+5. ⇧⌘2 and watch the pointer. → A crosshair while choosing an area, an arrow after Space. *Caught: it stayed an arrow, because macOS ignores the pointer of an app that is not active.*
+6. ⇧⌘2, then Escape; again, and press keys or ⌘Q. → Nothing reaches the app below; Escape leaves.
+7. Saving to a folder on a disk that is then ejected. → Copied instead, and the corner says so.

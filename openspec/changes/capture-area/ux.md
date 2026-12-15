@@ -79,10 +79,12 @@ None. The confirmation appears and goes without a fade.
 | Problem, capture | The screen could not be captured. Check Screen Recording under Permissions… in the menu. |
 | Problem, saving only | Could not save to Screenshots. Copied instead. |
 | Problem, saving after copying | Copied, but could not save to Screenshots. |
+| Problem, copying | The capture could not be copied. Try again. · Saved to Screenshots, but could not copy. |
+| Problem, neither | The capture could be neither saved nor copied. |
 | Setup window, Screen Recording | Needed for screenshots, and for pictures of each window in the switcher. Switching works without it. |
 | Settings, permission missing | Screenshots are off until Screen Recording is allowed. (button "Permissions…") |
-| Menu status line | ⌘⇧2 is not available |
-| Refused shortcut | macOS uses ⌘⇧4 itself. Switch it off in System Settings > Keyboard > Keyboard Shortcuts > Screenshots, or choose another. |
+| Menu status line | ⇧⌘2 is not available |
+| Refused shortcut | macOS uses ⇧⌘4 itself. Switch it off in System Settings > Keyboard > Keyboard Shortcuts > Screenshots, or choose another. |
 | File name | Screenshot 2026-12-14 at 14.41.37.png |
 | VoiceOver, overlay | Capture area. Drag to select, Space to choose a window, Escape to cancel. |
 

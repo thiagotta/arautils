@@ -1,5 +1,7 @@
 import AppKit
+import AraCore
 import AraPlatform
+import CaptureCore
 import Combine
 
 /// The macaw's head in the menu bar, crossed out while the switcher is off.
@@ -31,6 +33,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let status: SetupStatus
     private let settings: SettingsStore
     private let search: () -> Void
+    private let capture: (CaptureKind) -> Void
     private let showSettings: () -> Void
     private let showPermissions: () -> Void
     private let showAbout: () -> Void
@@ -38,13 +41,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     init(
         permissions: Permissions, status: SetupStatus, settings: SettingsStore,
-        search: @escaping () -> Void, showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void,
+        search: @escaping () -> Void, capture: @escaping (CaptureKind) -> Void, showSettings: @escaping () -> Void, showPermissions: @escaping () -> Void,
         showAbout: @escaping () -> Void
     ) {
         self.permissions = permissions
         self.status = status
         self.settings = settings
         self.search = search
+        self.capture = capture
         self.showSettings = showSettings
         self.showPermissions = showPermissions
         self.showAbout = showAbout
@@ -84,6 +88,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         } else {
             lines = status.unavailableShortcuts.map { "\($0) is not available" }
         }
+        lines += status.unavailableCaptures.map { "\($0) is not available" }
         for line in lines {
             let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             item.isEnabled = false
@@ -97,6 +102,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(search)
             menu.addItem(.separator())
         }
+        menu.addItem(item("Capture Area", #selector(captureArea), shortcut: settings.capture.shortcuts[.area]))
+        menu.addItem(item("Capture Full Screen", #selector(captureFullScreen), shortcut: settings.capture.shortcuts[.fullScreen]))
+        menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Permissions…", #selector(openPermissions)))
         menu.addItem(item("About AraUtils", #selector(openAbout)))
@@ -110,6 +118,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         return item
     }
 
+    private func item(_ title: String, _ action: Selector, shortcut: KeyCombo?) -> NSMenuItem {
+        let item = item(title, action, key: shortcut.flatMap(\.menuKey) ?? "")
+        if let shortcut { item.keyEquivalentModifierMask = shortcut.modifiers.flags }
+        return item
+    }
+
+    @objc private func captureArea() { capture(.area) }
+
+    @objc private func captureFullScreen() { capture(.fullScreen) }
+
     @objc private func openSearch() { search() }
 
     @objc private func openSettings() { showSettings() }
@@ -119,6 +137,34 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openAbout() { showAbout() }
 
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+extension KeyCombo {
+    /// How a menu names the key; nil for keys a menu cannot show.
+    @MainActor var menuKey: String? {
+        let symbol = KeyNames.symbol(keyCode)
+        if symbol.hasPrefix("F"), let number = Int(symbol.dropFirst()), let scalar = Unicode.Scalar(NSF1FunctionKey + number - 1) {
+            return String(Character(scalar))
+        }
+        switch symbol {
+        case "⇥": return "\t"
+        case "Space": return " "
+        case "↩": return "\r"
+        // The other symbols stand for keys that type nothing.
+        default: return symbol.count == 1 && symbol.unicodeScalars.allSatisfy { !(0x2190...0x23FF).contains($0.value) } ? symbol.lowercased() : nil
+        }
+    }
+}
+
+extension Modifiers {
+    var flags: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if contains(.command) { flags.insert(.command) }
+        if contains(.option) { flags.insert(.option) }
+        if contains(.control) { flags.insert(.control) }
+        if contains(.shift) { flags.insert(.shift) }
+        return flags
+    }
 }
 
 /// The menu bar while a window of AraUtils is in front.

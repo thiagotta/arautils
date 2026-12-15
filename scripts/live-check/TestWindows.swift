@@ -30,6 +30,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         tabs[0].tabGroup?.selectedWindow = tabs[0]
         listen("nextTab") { $0.tabs[0].tabGroup?.selectedWindow = $0.tabs[1] }
         listen("badge") { _ in NSApp.dockTile.badgeLabel = "7" }
+        listen("colors") { $0.windows[0].backgroundColor = .red; $0.windows[1].backgroundColor = .blue }
+        listen("openMenu") { $0.openMenu() }
+        listen("closeMenu") { $0.menu.cancelTrackingWithoutAnimation() }
         listen("dragWindow") { $0.openDragWindow() }
         listen("closeAll") { delegate in (delegate.windows + delegate.tabs).forEach { $0.close() } }
         if let path = CommandLine.arguments.dropFirst().first {
@@ -37,6 +40,15 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // Never outlive a check that was interrupted.
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(0) }
+    }
+
+    private let menu = NSMenu()
+
+    private func openMenu() {
+        menu.removeAllItems()
+        for number in 1...6 { menu.addItem(withTitle: "Test item \(number)", action: nil, keyEquivalent: "") }
+        // Returns only once the menu has closed.
+        DispatchQueue.main.async { self.menu.popUp(positioning: nil, at: NSPoint(x: 500, y: 500), in: nil) }
     }
 
     /// What the live check asks for that cannot be done from outside.

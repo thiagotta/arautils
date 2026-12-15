@@ -154,8 +154,8 @@ struct OnboardingContent: View {
                 PermissionRow(
                     title: "Screen Recording",
                     reason: screenRecording == .allowedAfterRestart
-                        ? "Restart AraUtils to start showing window pictures."
-                        : "Lets the switcher show a picture of each window. Without it, switching still works, with app icons instead.",
+                        ? "Restart AraUtils to take screenshots and show window pictures."
+                        : "Needed for screenshots, and for pictures of each window in the switcher. Switching works without it.",
                     granted: screenRecording != .missing,
                     buttonTitle: screenRecordingButton,
                     action: screenRecording == .allowedAfterRestart ? restart : requestScreenRecording

@@ -28,6 +28,9 @@ public enum PrivateSymbols {
         Int32, UInt32, CFArray, UInt32, UnsafeMutablePointer<UInt64>, UnsafeMutablePointer<UInt64>
     ) -> Unmanaged<CFArray>?
 
+    /// `CGSSetConnectionProperty`: a property of a connection to the WindowServer.
+    public typealias SetConnectionProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+
     /// `CGSGetSymbolicHotKeyValue`: character, key code and modifiers of a numbered macOS shortcut.
     public typealias GetSystemShortcut = @convention(c) (
         Int32, UnsafeMutablePointer<UInt16>?, UnsafeMutablePointer<UInt16>?, UnsafeMutablePointer<UInt32>?
@@ -48,9 +51,19 @@ public enum PrivateSymbols {
     public static let copyDisplaySpaces: CopyDisplaySpaces? = lookup("CGSCopyManagedDisplaySpaces")
     public static let copyWindows: CopyWindows? = lookup("CGSCopyWindowsWithOptionsAndTags")
 
+    public static let setConnectionProperty: SetConnectionProperty? = lookup("CGSSetConnectionProperty")
+
     public static let getSystemShortcut: GetSystemShortcut? = lookup("CGSGetSymbolicHotKeyValue")
     public static let isSystemShortcutEnabled: IsSystemShortcutEnabled? = lookup("CGSIsSymbolicHotKeyEnabled")
     public static let setSystemShortcutEnabled: SetSystemShortcutEnabled? = lookup("CGSSetSymbolicHotKeyEnabled")
+
+    /// Lets this process set the pointer while another app is active, as an overlay must. Without
+    /// the symbol the pointer stays as it is.
+    @discardableResult
+    public static func allowPointerInBackground() -> Int32? {
+        guard let connection = mainConnection?(), let set = setConnectionProperty else { return nil }
+        return set(connection, connection, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+    }
 
     /// `_SLPSSetFrontProcessWithOptions` mode: the request comes from the user.
     public static let frontProcessUserGenerated: UInt32 = 0x200
@@ -67,6 +80,7 @@ public enum PrivateSymbols {
             ("CGSMainConnectionID", mainConnection != nil),
             ("CGSCopyManagedDisplaySpaces", copyDisplaySpaces != nil),
             ("CGSCopyWindowsWithOptionsAndTags", copyWindows != nil),
+            ("CGSSetConnectionProperty", setConnectionProperty != nil),
             ("CGSGetSymbolicHotKeyValue", getSystemShortcut != nil),
             ("CGSIsSymbolicHotKeyEnabled", isSystemShortcutEnabled != nil),
             ("CGSSetSymbolicHotKeyEnabled", setSystemShortcutEnabled != nil),

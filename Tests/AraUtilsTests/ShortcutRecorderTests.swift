@@ -12,7 +12,7 @@ import Testing
     var replaceable: Set = [KeyCombo(keyCode: KeyCode.tab, modifiers: .command)]
     var accepts = true
     var used: [KeyCombo] = []
-    var usedScope: SwitcherScope?
+    var usedScope: ShortcutPurpose?
     /// Whether everything was back in place when the new shortcut was tried.
     var wasRestoredBeforeUse = true
     private(set) var recorder: ShortcutRecorder!
@@ -171,6 +171,41 @@ import Testing
         f.recorder.start()
         f.press(KeyCode.tab, .command)
         #expect(f.recorder.refusal == "macOS already uses ⌘⇥.")
+    }
+
+    @Test func theUtilitiesDoNotShareAShortcut() {
+        let f = Fixture()
+        let optionTab = KeyCombo(keyCode: KeyCode.tab, modifiers: .option), commandShiftTwo = KeyCombo(keyCode: 19, modifiers: [.command, .shift])
+        f.recorder.shortcuts = { [.allWindows: optionTab, .captureArea: commandShiftTwo] }
+        f.recorder.start(.captureFullScreen)
+        f.press(KeyCode.tab, .option)
+        #expect(f.recorder.refusal == "⌥⇥ is already used for all windows.")
+        f.press(KeyCode.tab, [.option, .shift])
+        #expect(f.recorder.refusal == "⌥⇥ is already used for all windows.", "⇧ steps backwards")
+        f.press(19, [.command, .shift])
+        #expect(f.recorder.refusal?.hasSuffix("is already used for capturing an area.") == true)
+        f.recorder.cancel()
+        f.recorder.start(.activeApp)
+        f.press(19, .command)
+        #expect(f.recorder.refusal?.hasSuffix("is already used for capturing an area.") == true, "stepping backwards would capture")
+        f.recorder.cancel()
+        f.recorder.choose(commandShiftTwo, for: .captureFullScreen)
+        #expect(f.used.isEmpty)
+    }
+
+    @Test func capturesAllowShiftAndSayWhereMacOSCanGiveWay() async {
+        let f = Fixture()
+        let four = KeyCombo(keyCode: 21, modifiers: [.command, .shift])
+        f.systemShortcuts = [four, KeyCombo(keyCode: 49, modifiers: .command)]
+        f.recorder.start(.captureArea)
+        f.press(21, [.command, .shift])
+        #expect(f.recorder.refusal?.contains("Keyboard Shortcuts > Screenshots") == true)
+        f.press(49, .command)
+        #expect(f.recorder.refusal?.contains("macOS uses ⌘Space itself") == true && f.recorder.refusal?.contains("> Screenshots") == false)
+        f.systemShortcuts = []
+        f.press(21, [.command, .shift])
+        await f.wait { !f.used.isEmpty }
+        #expect(f.used == [four] && f.usedScope == .captureArea && f.isIdle)
     }
 
     @Test func aShortcutMacOSDidNotGiveIsPointedOut() {

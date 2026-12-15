@@ -23,6 +23,8 @@ public enum Tokens {
         public static var count: NSFont { .monospacedDigitSystemFont(ofSize: 10, weight: .semibold) }
         /// The address under a tab's title, and notes.
         public static var caption: NSFont { .systemFont(ofSize: 11, weight: .regular) }
+        /// The size of a selection.
+        public static var measure: NSFont { .monospacedDigitSystemFont(ofSize: 11, weight: .medium) }
         public static var section: NSFont { .systemFont(ofSize: 11, weight: .semibold) }
         public static var search: NSFont { .systemFont(ofSize: 17, weight: .regular) }
         public static var empty: NSFont { .systemFont(ofSize: 13, weight: .regular) }
@@ -50,6 +52,11 @@ public enum Tokens {
         public static var desktopFill: NSColor { brand }
         /// The badge an app has in the Dock.
         public static var countFill: NSColor { .systemRed }
+        /// Over the frozen screen while an area is chosen. The same in light and dark, as it lies on
+        /// the user's own screen.
+        public static var captureDim: NSColor { NSColor(white: 0, alpha: 0.25) }
+        public static var captureEdge: NSColor { .white }
+        public static var captureEdgeOutline: NSColor { .black }
         /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.
         public static var thumbnailOutline: NSColor { .separatorColor }
     }
@@ -57,11 +64,20 @@ public enum Tokens {
     public enum Motion {
         /// Delay before the switcher appears, measured from the key press.
         public static let showDelay: TimeInterval = 0.1
+        /// How long a confirmation stays.
+        public static let confirmation: TimeInterval = 2
+        /// How long a problem stays, which takes longer to read.
+        public static let problem: TimeInterval = 5
     }
 
     /// Selection ring width, thicker when the user asks for more contrast.
     @MainActor public static var selectionRingWidth: CGFloat {
         NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 2
+    }
+
+    /// Width of the edge of a captured area, likewise.
+    @MainActor public static var captureEdgeWidth: CGFloat {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
     }
 }
 

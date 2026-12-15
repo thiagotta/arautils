@@ -1,0 +1,231 @@
+import AraCore
+import CoreGraphics
+import Foundation
+
+/// Runs captures: feeds the machine and carries out what it decides.
+@MainActor
+public final class CaptureCoordinator {
+    public struct Timing: Sendable {
+        /// How long macOS may take for a picture. Until it is there, clicks are ours and the
+        /// keyboard is not, so waiting for ever would lock the user out.
+        public var patience: TimeInterval = 3
+        /// How long a confirmation that was just taken away may still be on the screen.
+        public var clearing: TimeInterval = 0.05
+        public init() {}
+    }
+
+    private let screen: ScreenReading
+    private let overlay: CaptureOverlayPresenting
+    private let notices: CaptureNoticePresenting
+    private let encoder: CaptureEncoding
+    private let clipboard: ClipboardWriting
+    private let store: CaptureStoring
+    private let timing: Timing
+    private let now: () -> Date
+
+    private var machine = CaptureMachine()
+    private var pictures: [FrozenDisplay] = []
+    private var delivery: Task<Void, Never>?
+    /// Came up while the next capture was already under way, and is shown after it.
+    private var waiting: (CaptureNotice, CapturedPicture?, DisplaySnapshot?)?
+    private var summon: PerfSpan?
+
+    public var destination = CaptureDestination.copy
+    public var folder: String?
+
+    public init(
+        screen: ScreenReading, overlay: CaptureOverlayPresenting, notices: CaptureNoticePresenting, encoder: CaptureEncoding,
+        clipboard: ClipboardWriting, store: CaptureStoring, timing: Timing = Timing(), now: @escaping () -> Date = { Date() }
+    ) {
+        self.screen = screen
+        self.overlay = overlay
+        self.notices = notices
+        self.encoder = encoder
+        self.clipboard = clipboard
+        self.store = store
+        self.timing = timing
+        self.now = now
+    }
+
+    /// Whether the screen is covered.
+    public var isChoosing: Bool { machine.isChoosing }
+
+    // MARK: Input
+
+    public func trigger(_ kind: CaptureKind) {
+        guard machine.isIdle else { return }
+        let ready = PerfSpan("capture.ready")
+        summon = PerfSpan("capture.summon")
+        let displays = screen.displays
+        Log.capture.info("Capture of \(kind == .area ? "an area" : "the full screen", privacy: .public) began on \(displays.count) display(s)")
+        send(.trigger(kind, displays: displays, pointer: screen.pointer))
+        ready.end()
+    }
+
+    public func pointerDown(at point: CGPoint, display: UInt32) { send(.pointerDown(point, display: display)) }
+    public func pointerMoved(to point: CGPoint) {
+        let span = PerfSpan("capture.drag")
+        send(.pointerMoved(point))
+        span.end()
+    }
+    public func pointerUp(at point: CGPoint) { send(.pointerUp(point)) }
+    public func space() { send(.space) }
+    public func back() { send(.back) }
+    /// Ends choosing without a capture.
+    public func interrupt() {
+        if machine.isChoosing { Log.capture.info("Capture ended by an interruption") }
+        send(.interrupted)
+    }
+
+    /// Returns once everything chosen so far has been delivered. For tests and live checks.
+    public func settle() async { await delivery?.value }
+
+    private func send(_ input: CaptureMachine.Input) {
+        for effect in machine.handle(input) { run(effect) }
+        guard machine.isIdle else { return }
+        pictures = []
+        if let (notice, preview, display) = waiting {
+            waiting = nil
+            notices.show(notice, preview: preview, on: display)
+        }
+    }
+
+    // MARK: Effects
+
+    private func run(_ effect: CaptureMachine.Effect) {
+        switch effect {
+        case .cover(let displays): overlay.cover(displays)
+        case .freeze(let session, let displays): freeze(displays, session: session)
+        case .showPictures:
+            overlay.show(pictures)
+            endSummon()
+        case .setMode(let mode): overlay.setMode(mode)
+        case .highlight(let highlight): overlay.highlight(highlight)
+        case .hide:
+            let span = PerfSpan("capture.dismiss")
+            overlay.hide()
+            span.end()
+            endSummon()
+        case .deliver(let target):
+            Log.capture.info("Delivering \(Self.describe(target), privacy: .public)")
+            deliver(target)
+        case .reportFailure:
+            Log.capture.error("Capture failed: the screen could not be frozen in time")
+            endSummon()
+            report(.captureFailed, nil, nil)
+        }
+    }
+
+    private static func describe(_ target: CaptureTarget) -> String {
+        switch target {
+        case .area(let rect, _): "an area of \(Int(rect.width)) × \(Int(rect.height)) points"
+        case .window(let window, _): "window \(window.id)"
+        case .display: "the full screen"
+        }
+    }
+
+    private func endSummon() {
+        guard let span = summon.take() else { return }
+        span.end()
+    }
+
+    private func freeze(_ displays: [DisplaySnapshot], session: Int) {
+        waiting = nil
+        let wasShowing = notices.dismiss()
+        Task {
+            if wasShowing { try? await Task.sleep(for: .seconds(timing.clearing)) }
+            // Both at the same moment, so that the windows are where the picture shows them.
+            async let windows = screen.windows()
+            do {
+                let frozen = try await screen.freeze(displays)
+                let found = await windows
+                // Ended, or given up on, in the meantime.
+                guard machine.session == session, !machine.isIdle else { return }
+                if found == nil { Log.capture.error("macOS did not list the windows; only areas can be chosen") }
+                pictures = frozen
+                send(.frozen(session: session, windows: found))
+            } catch {
+                Log.capture.error("Could not freeze the screen: \(String(describing: error), privacy: .public)")
+                send(.failed(session: session))
+            }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(timing.patience))
+            send(.failed(session: session))
+        }
+    }
+
+    /// One after the other, so that what was captured last is on the clipboard in the end.
+    private func deliver(_ target: CaptureTarget) {
+        let before = delivery, frozen = pictures.first { $0.display.id == target.display.id }
+        let destination = self.destination, folder = self.folder, date = now()
+        let window: Task<CapturedPicture?, Never>? = if case .window(let window, _) = target {
+            // Asked for now, not after an earlier capture is done.
+            Task { await Self.firstAnswer(within: timing.patience) { [screen] in await screen.picture(ofWindow: window.id) } }
+        } else { nil }
+        delivery = Task {
+            let span = PerfSpan("capture.deliver")
+            let alone = await window?.value
+            await before?.value
+            let encoded = await encode(target, alone: alone, frozen: frozen)
+            if let encoded {
+                await hand(over: encoded, to: destination, in: folder, at: date, from: target.display)
+            } else {
+                report(.captureFailed, nil, target.display)
+            }
+            span.end()
+        }
+    }
+
+    private func encode(_ target: CaptureTarget, alone: CapturedPicture?, frozen: FrozenDisplay?) async -> EncodedCapture? {
+        if let alone { return await encoder.encode(alone, pixels: nil) }
+        guard let frozen else { return nil }
+        let pixels: CGRect? = switch target {
+        case .area(let area, let display): SelectionGeometry.pixels(of: area, on: display)
+        case .window(let window, let display): SelectionGeometry.pixels(of: window.frame, on: display)
+        case .display: nil
+        }
+        return await encoder.encode(CapturedPicture(image: frozen.image, scale: frozen.display.scale), pixels: pixels)
+    }
+
+    private func hand(
+        over capture: EncodedCapture, to destination: CaptureDestination, in folder: String?, at date: Date, from display: DisplaySnapshot
+    ) async {
+        var copied = destination.copies && clipboard.write(png: capture.png)
+        let saved = destination.saves ? await store.save(capture.png, at: date, in: folder) : false
+        if !destination.copies, !saved { copied = clipboard.write(png: capture.png) }
+        report(.result(destination, copied: copied, saved: saved, folder: store.name(of: folder)), capture.preview, display)
+    }
+
+    private func report(_ notice: CaptureNotice, _ preview: CapturedPicture?, _ display: DisplaySnapshot?) {
+        if notice.isProblem {
+            Log.capture.error("\(notice.text, privacy: .public)")
+        } else {
+            Log.capture.info("\(notice.text, privacy: .private)")
+        }
+        if machine.isIdle {
+            notices.show(notice, preview: preview, on: display)
+        } else {
+            // It would lie on the frozen screen, or get into the next picture.
+            waiting = (notice, preview, display)
+        }
+    }
+
+    /// Nil when the answer takes too long. The work itself cannot be stopped; its answer is dropped.
+    private static func firstAnswer<Answer: Sendable>(
+        within seconds: TimeInterval, _ work: @escaping @MainActor () async -> Answer?
+    ) async -> Answer? {
+        await withCheckedContinuation { continuation in
+            var pending: CheckedContinuation<Answer?, Never>? = continuation
+            func finish(_ answer: Answer?) {
+                pending?.resume(returning: answer)
+                pending = nil
+            }
+            Task { @MainActor in finish(await work()) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(seconds))
+                finish(nil)
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 import AppKit
 import AraCore
 import AraPlatform
+import CaptureCore
 import Combine
 import SwitcherCore
 import SwitcherPlatform
@@ -9,6 +10,7 @@ import SwitcherPlatform
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissions = Permissions()
     private let switcher = SwitcherFeature()
+    private let capture = CaptureFeature()
     private let status = SetupStatus()
     private let settings = SettingsStore(defaults: .standard)
     private let recorder = ShortcutRecorder()
@@ -31,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar = MenuBarController(
             permissions: permissions, status: status, settings: settings,
             search: { [weak self] in self?.switcher.search() },
+            capture: { [weak self] in self?.capture.captureAfterMenu($0) },
             showSettings: { [weak self] in self?.showSettings() },
             showPermissions: { [weak self] in self?.showOnboarding() },
             showAbout: { [weak self] in self?.showAbout() }
@@ -41,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         switcher.recoverShortcuts()
         connectSettings()
+        startCapturing()
         permissions.startMonitoring()
         // Emits the current value immediately, then every change.
         permissions.$accessibilityGranted
@@ -91,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        capture.stop()
         switcher.stop()
     }
 
@@ -121,6 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status.exceptedApp = switcher.exceptedApp
         status.unavailableShortcuts = SwitcherScope.allCases.filter(switcher.unavailable.contains)
             .compactMap { settings.switcher.shortcuts[$0]?.display }
+        status.unavailableCaptures = CaptureKind.allCases.filter(capture.shortcuts.unavailable.contains)
+            .compactMap { settings.capture.shortcuts[$0]?.display }
         recorder.recheck()
         menuBar?.update(switcherRunning: switcher.isRunning)
     }
@@ -140,11 +147,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &subscriptions)
         recorder.setPaused = { [weak self] paused in
             // The shortcut was taken while it was free. The menu bar and the setup window say so.
-            guard let self, !self.switcher.setRecording(paused) else { return }
+            guard let self else { return }
+            self.capture.shortcuts.setRecording(paused)
+            guard !self.switcher.setRecording(paused) else { return }
             self.accessibilityChanged(self.permissions.accessibilityGranted)
         }
-        recorder.shortcuts = { [weak self] in self?.settings.switcher.shortcuts ?? [:] }
-        recorder.isUnavailable = { [weak self] in self?.switcher.unavailable.contains($0) ?? false }
+        recorder.shortcuts = { [weak self] in
+            guard let self else { return [:] }
+            var used: [ShortcutPurpose: KeyCombo] = [:]
+            for (scope, shortcut) in self.settings.switcher.shortcuts { used[ShortcutPurpose(scope)] = shortcut }
+            for (kind, shortcut) in self.settings.capture.shortcuts { used[ShortcutPurpose(kind)] = shortcut }
+            return used
+        }
+        recorder.isUnavailable = { [weak self] purpose in
+            guard let self else { return false }
+            return purpose.scope.map(self.switcher.unavailable.contains) ?? purpose.capture.map(self.capture.shortcuts.unavailable.contains) ?? false
+        }
         recorder.offReason = { [weak self] in
             guard let self, !self.switcher.isRunning else { return nil }
             return self.permissions.accessibilityGranted
@@ -152,7 +170,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : "Accessibility is not allowed."
         }
         recorder.needsPermission = { [weak self] in self.map { !$0.permissions.accessibilityGranted } ?? false }
-        recorder.use = { [weak self] shortcut, scope in self?.useShortcut(shortcut, for: scope) ?? false }
+        recorder.use = { [weak self] shortcut, purpose in
+            guard let self else { return false }
+            if let scope = purpose.scope { return self.useShortcut(shortcut, for: scope) }
+            return purpose.capture.map { self.useShortcut(shortcut, forCapturing: $0) } ?? false
+        }
+    }
+
+    private func startCapturing() {
+        capture.isAllowed = { [weak self] in self?.permissions.screenRecording == .allowed }
+        capture.onNotAllowed = { [weak self] in self?.showOnboarding() }
+        switcher.onOpen = { [weak self] in self?.capture.interrupt() }
+        capture.start(settings.capture)
+        settings.$capture
+            .removeDuplicates()
+            .sink { [weak self] in self?.capture.apply($0) }
+            .store(in: &subscriptions)
+        showStatus()
+    }
+
+    private func useShortcut(_ shortcut: KeyCombo?, forCapturing kind: CaptureKind) -> Bool {
+        defer { showStatus() }
+        guard capture.shortcuts.set(shortcut, for: kind) else { return false }
+        settings.capture.setShortcut(shortcut, for: kind)
+        return true
     }
 
     private func useShortcut(_ shortcut: KeyCombo?, for scope: SwitcherScope) -> Bool {
@@ -180,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showSettings(_ category: SettingsCategory? = nil) {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(store: settings, recorder: recorder, browsers: browsers, windows: windows) { [weak self] in self?.showOnboarding() }
+            settingsWindow = SettingsWindowController(store: settings, recorder: recorder, browsers: browsers, permissions: permissions, windows: windows) { [weak self] in self?.showOnboarding() }
         }
         // A shortcut that may not work is why the user is here, or should be.
         switcher.recheckShortcuts()

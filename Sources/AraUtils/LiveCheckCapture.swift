@@ -1,0 +1,383 @@
+import AppKit
+import CaptureCore
+import CapturePlatform
+import CaptureUI
+import AraDesign
+import AraPlatform
+@preconcurrency import ScreenCaptureKit
+
+/// Takes real pictures of the screen. They are looked at in memory and saved nowhere.
+extension LiveCheck {
+    static func checkCapture() async {
+        guard CGPreflightScreenCaptureAccess() else { return report(false, "Screen Recording is allowed for AraUtils") }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        guard session?["CGSSessionScreenIsLocked"] as? Bool != true else { return report(false, "The screen is unlocked") }
+        NSApp.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("session") { return await checkSession() }
+        await checkFreezing()
+        await checkClearOverlay()
+        await checkOpenMenu()
+        await checkSession()
+        await checkCoveredWindow()
+    }
+
+    private static func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+
+    private static func checkFreezing() async {
+        let displays = ScreenFreezer.displays()
+        let freezer = ScreenFreezer()
+        var times: [Double] = []
+        for run in 1...10 {
+            let start = ProcessInfo.processInfo.systemUptime
+            do {
+                let frozen = try await freezer.freeze(displays)
+                times.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                if run == 1 {
+                    for item in frozen {
+                        let size = "\(item.image.width) × \(item.image.height) pixels for \(Int(item.display.frame.width)) × \(Int(item.display.frame.height)) points at \(item.display.scale)×"
+                        report(
+                            item.image.width == Int(item.display.frame.width * item.display.scale)
+                                && item.image.height == Int(item.display.frame.height * item.display.scale),
+                            "Display \(item.display.id) is captured in its own pixels: \(size)"
+                        )
+                        print("  – colour space: \(item.image.colorSpace?.name as String? ?? "the display's own"), \(item.image.bitsPerComponent) bits")
+                    }
+                }
+            } catch {
+                return report(false, "Freezes the screen: \(error)")
+            }
+            await pause(0.2)
+        }
+        print("  – all displays, ten runs: \(times.map { String(Int($0)) }.joined(separator: ", ")) ms")
+        let median = times.sorted()[times.count / 2]
+        report(median <= 150, "Freezes \(displays.count) display(s) in at most 150 ms (median)", median / 1000)
+    }
+
+    /// A window of our own with a pattern, so that nothing else on the screen can change the result.
+    private static func checkClearOverlay() async {
+        guard let display = ScreenFreezer.displays().first, let screen = NSScreen.screens.first else { return }
+        let window = NSPanel(contentRect: NSRect(x: screen.frame.midX - 150, y: screen.frame.midY - 100, width: 300, height: 200),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.level = .popUpMenu
+        window.contentView = PatternView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        await pause(0.3)
+        let area = CGRect(x: window.frame.minX, y: screen.frame.maxY - window.frame.maxY, width: 300, height: 200)
+        func bytes() async -> Data? {
+            guard let frozen = try? await ScreenFreezer().freeze([display]).first,
+                  let cut = frozen.image.cropping(to: SelectionGeometry.pixels(of: area, on: display)) else { return nil }
+            return pixels(of: cut)
+        }
+        let without = await bytes()
+        let overlay = CaptureOverlayController()
+        let start = ProcessInfo.processInfo.systemUptime
+        overlay.cover(ScreenFreezer.displays())
+        let shown = ProcessInfo.processInfo.systemUptime - start
+        let atOnce = await bytes()
+        await pause(0.2)
+        let later = await bytes()
+        overlay.hide()
+        report(without != nil && Set(without ?? Data()).count > 1, "The pattern is in the picture")
+        report(without != nil && without == atOnce && without == later, "Clear panels leave no trace in it")
+        report(shown <= 0.016, "They are put up within a frame", shown)
+    }
+
+    private static func pixels(of image: CGImage) -> Data? {
+        guard let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.data.map { Data(bytes: $0, count: image.width * image.height * 4) }
+    }
+
+    private static func tell(_ name: String) {
+        DistributedNotificationCenter.default().postNotificationName(.init(testApp + "." + name), object: nil, userInfo: nil, deliverImmediately: true)
+    }
+
+    // MARK: A whole capture
+
+    /// Times the steps on their way to the real overlay.
+    private final class TimedOverlay: CaptureOverlayPresenting {
+        let real: CaptureOverlayController
+        var coveredAt = 0.0, shownAt = 0.0, hiddenAt = 0.0, hadKeyboardEarly = false
+        init(_ real: CaptureOverlayController) { self.real = real }
+        func cover(_ displays: [DisplaySnapshot]) {
+            real.cover(displays)
+            coveredAt = ProcessInfo.processInfo.systemUptime
+        }
+        var log = false
+        func show(_ pictures: [FrozenDisplay]) {
+            hadKeyboardEarly = real.hasKeyboard
+            real.show(pictures)
+            shownAt = ProcessInfo.processInfo.systemUptime
+        }
+        func setMode(_ mode: CaptureMachine.Mode) { real.setMode(mode) }
+        func highlight(_ highlight: CaptureHighlight?) { real.highlight(highlight) }
+        func hide() { real.hide(); hiddenAt = ProcessInfo.processInfo.systemUptime }
+    }
+
+    /// Runs real captures with keys and pointer given to the overlay only. The clipboard and the
+    /// folder are ones of our own.
+    private static func checkSession() async {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        func front() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        let pasteboard = NSPasteboard(name: .init("app.arautils.livecheck"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arautils-live-check-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let controller = CaptureOverlayController(), notices = CaptureNoticeController()
+        let overlay = TimedOverlay(controller)
+        let coordinator = CaptureCoordinator(
+            screen: SystemScreen(), overlay: overlay, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(pasteboard),
+            store: CaptureStore(standard: folder)
+        )
+        controller.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        controller.onSpace = { coordinator.space() }
+        controller.onBack = { coordinator.back() }
+        controller.onKeyboardLost = { coordinator.interrupt() }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+            return condition()
+        }
+        guard let display = ScreenFreezer.displays().first, let screen = NSScreen.screens.first else { return }
+
+        let pattern = patternWindow(on: screen)
+        defer { pattern.orderOut(nil) }
+        await pause(0.3)
+        let area = CGRect(x: pattern.frame.minX, y: screen.frame.maxY - pattern.frame.maxY, width: 300, height: 200)
+        func look(_ rect: CGRect) async -> Data? {
+            guard let frozen = try? await ScreenFreezer().freeze([display]).first,
+                  let cut = frozen.image.cropping(to: SelectionGeometry.pixels(of: rect, on: display)) else { return nil }
+            return pixels(of: cut)
+        }
+        let before = front(), reference = await look(area)
+
+        // Ten times, as the first one loads things.
+        var ready: [Double] = [], frozen: [Double] = []
+        for _ in 1...10 {
+            overlay.shownAt = 0
+            let start = now()
+            coordinator.trigger(.area)
+            ready.append((overlay.coveredAt - start) * 1000)
+            guard await wait({ overlay.shownAt > 0 }) else { return report(false, "The frozen picture appears") }
+            frozen.append((overlay.shownAt - start) * 1000)
+            await pause(0.05)
+            controller.type(keyCode: 53, characters: "\u{1B}")
+            if controller.isUp { return report(false, "Escape ends it") }
+            await pause(0.15)
+        }
+        print("  – clicks are ours after \(ready.map { String(Int($0)) }.joined(separator: ", ")) ms")
+        print("  – frozen picture after \(frozen.map { String(Int($0)) }.joined(separator: ", ")) ms")
+        report(ready.sorted()[5] <= 16, "Clicks are ours within a frame (median)", ready.sorted()[5] / 1000)
+        report(frozen.sorted()[5] <= 150, "The frozen picture appears within 150 ms (median)", frozen.sorted()[5] / 1000)
+        report(true, "Escape ends it")
+
+        var activations: [String] = []
+        let names = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didDeactivateApplicationNotification]
+        let watchers = names.map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let line = "\(name.rawValue.replacingOccurrences(of: "NSWorkspaceDid", with: "")) \(app?.processIdentifier ?? 0)"
+                MainActor.assumeIsolated { activations.append(line) }
+            }
+        }
+        defer { watchers.forEach(NSWorkspace.shared.notificationCenter.removeObserver) }
+        overlay.shownAt = 0
+        overlay.log = true
+        coordinator.trigger(.area)
+        _ = await wait { overlay.shownAt > 0 }
+        overlay.log = false
+        await pause(0.2)
+        report(!overlay.hadKeyboardEarly && controller.hasKeyboard, "The keyboard is taken with the picture, not before")
+        print("  – macOS said: \(activations.isEmpty ? "nothing" : activations.joined(separator: ", ")); menu bar \(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier ?? 0)")
+        // AppKit calls this process active once its panel has the keyboard; macOS does not.
+        report(
+            front() == before && activations.isEmpty && NSWorkspace.shared.menuBarOwningApplication?.processIdentifier == before,
+            "The app in front stays the active one, as macOS sees it"
+        )
+        print("  – before \(before ?? 0), now \(front() ?? 0), this process \(ProcessInfo.processInfo.processIdentifier)\(NSApp.isActive ? ", active" : "")")
+        let dimmed = await look(area)
+        report(dimmed != nil && dimmed != reference, "The frozen screen is dimmed")
+        // The pointer stays where it is; the overlay covers it.
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGEvent(source: nil)?.location ?? .zero, mouseButton: .left)?.post(tap: .cghidEventTap)
+        await pause(0.2)
+        await photographPointer()
+        let crosshair = NSCursor.currentSystem.map { $0.hotSpot == NSCursor.crosshair.hotSpot && $0.image.size == NSCursor.crosshair.image.size } ?? false
+        report(crosshair, "The pointer is a crosshair")
+        controller.type(keyCode: 49, characters: " ")
+        await pause(0.1)
+        let arrow = NSCursor.currentSystem.map { $0.hotSpot == NSCursor.arrow.hotSpot && $0.image.size == NSCursor.arrow.image.size } ?? false
+        report(arrow, "Choosing a window, it is an arrow")
+        controller.type(keyCode: 49, characters: " ")
+        await pause(0.1)
+        print("  – pointer: \(NSCursor.currentSystem.map { "\($0.image.size) at \($0.hotSpot)" } ?? "none"), crosshair \(NSCursor.crosshair.image.size) at \(NSCursor.crosshair.hotSpot), current \(NSCursor.current.image.size)")
+
+        controller.type(keyCode: 0, characters: "a")
+        controller.type(keyCode: 12, characters: "q", modifiers: .command)
+        report(controller.isUp, "Other keys, and ⌘Q, do nothing")
+
+        coordinator.pointerDown(at: area.origin, display: display.id)
+        coordinator.pointerMoved(to: CGPoint(x: area.maxX, y: area.maxY))
+        await pause(0.2)
+        // Inside the edge there is nothing but the picture.
+        report(await look(area) == reference, "The selection shows the frozen pixels at their place, undimmed")
+        let released = now()
+        coordinator.pointerUp(at: CGPoint(x: area.maxX, y: area.maxY))
+        report(!controller.isUp && overlay.hiddenAt - released <= 0.016, "Releasing brings the live screen back within a frame", overlay.hiddenAt - released)
+        await coordinator.settle()
+        report(true, "The area is delivered", now() - released)
+        let copied = pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init)
+        report(copied?.cgImage.flatMap(pixels) == reference && reference != nil, "The clipboard has exactly these pixels")
+        report(copied.map { abs($0.size.width - 300) < 0.1 && abs($0.size.height - 200) < 0.1 } ?? false, "They are pasted at 300 × 200 points")
+        await pause(0.2)
+        report(!controller.hasKeyboard && front() == before, "The keyboard goes back to the app in front")
+
+        // The confirmation of this capture must not be in the next one.
+        if let corner = notices.frame {
+            let rect = CGRect(x: corner.minX, y: screen.frame.maxY - corner.maxY, width: corner.width, height: corner.height)
+            // Something of our own behind it, which does not change.
+            let backing = NSPanel(contentRect: corner.insetBy(dx: -8, dy: -8), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            backing.level = .floating
+            backing.backgroundColor = .systemGreen
+            backing.isReleasedWhenClosed = false
+            backing.orderFrontRegardless()
+            await pause(0.2)
+            let with = await look(rect)
+            for round in 1...5 {
+                if notices.frame == nil { notices.show(.copied, preview: nil, on: display) }
+                await pause(0.1)
+                let start = now()
+                coordinator.trigger(.fullScreen)
+                await coordinator.settle()
+                _ = await wait { notices.frame != nil }
+                if round == 1 { report(now() - start <= 0.6, "The full screen is captured and delivered", now() - start) }
+                let image = pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init)?.cgImage
+                let found = image?.cropping(to: SelectionGeometry.pixels(of: rect, on: display)).flatMap(pixels)
+                // Colour conversion may move a value by a step or two.
+                let isPlain = found.map(isPlainColour) ?? false
+                report(isPlain && found != with, "The confirmation is not in the next capture (\(round) of 5)")
+                if round == 1, let cut = image?.cropping(to: SelectionGeometry.pixels(of: rect, on: display)) {
+                    // Only our own windows are in this part of the screen.
+                    let url = URL(fileURLWithPath: ".build/live-check/corner.png", relativeTo: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
+                    try? NSBitmapImageRep(cgImage: cut).representation(using: .png, properties: [:])?.write(to: url)
+                    print("  – plain \(isPlain), same as with it \(found == with), corner \(corner), visible \(screen.visibleFrame)")
+                }
+            }
+            backing.orderOut(nil)
+        } else {
+            report(false, "A confirmation is shown")
+        }
+
+        coordinator.destination = .save
+        let changes = pasteboard.changeCount
+        coordinator.trigger(.fullScreen)
+        _ = await wait { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).count == 1 }
+        await coordinator.settle()
+        report(
+            (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.first?.hasPrefix("Screenshot ") == true && pasteboard.changeCount == changes,
+            "Only saved, there is a file and the clipboard is as it was"
+        )
+        _ = notices.dismiss()
+    }
+
+    /// A small picture around the pointer, with the pointer in it, for a person to look at.
+    private static func photographPointer() async {
+        let location = NSEvent.mouseLocation, top = NSScreen.screens.first?.frame.height ?? 0
+        let configuration = SCScreenshotConfiguration()
+        configuration.showsCursor = true
+        configuration.width = 96
+        configuration.height = 96
+        let rect = CGRect(x: location.x - 24, y: top - location.y - 24, width: 48, height: 48)
+        guard let image = try? await SCScreenshotManager.captureScreenshot(rect: rect, configuration: configuration).sdrImage else {
+            return print("  – No picture of the pointer")
+        }
+        let url = URL(fileURLWithPath: ".build/live-check/pointer.png", relativeTo: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func isPlainColour(_ data: Data) -> Bool {
+        let bytes = [UInt8](data)
+        for index in stride(from: 4, to: bytes.count, by: 4) {
+            for channel in 0..<3 where abs(Int(bytes[index + channel]) - Int(bytes[channel])) > 4 { return false }
+        }
+        return true
+    }
+
+    private static func patternWindow(on screen: NSScreen) -> NSPanel {
+        let window = NSPanel(contentRect: NSRect(x: screen.frame.midX - 150, y: screen.frame.midY - 100, width: 300, height: 200),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.level = .popUpMenu
+        window.contentView = PatternView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        return window
+    }
+
+    /// The test app's red window lies partly below its blue one.
+    private static func checkCoveredWindow() async {
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: testApp).first?.processIdentifier else { return }
+        tell("colors")
+        await pause(0.4)
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        guard let entry = list.first(where: { $0[kCGWindowOwnerPID as String] as? Int32 == pid && $0[kCGWindowName as String] as? String == "Plain" }),
+              let id = entry[kCGWindowNumber as String] as? UInt32, let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return report(false, "Finds the red test window") }
+        let known = await SystemScreen().windows()
+        report(known?.contains { $0.id == id && $0.frame == frame && $0.level == 0 } == true, "The window is in the list with its frame")
+        let start = ProcessInfo.processInfo.systemUptime
+        guard let picture = await SystemScreen().picture(ofWindow: id) else { return report(false, "Captures a covered window") }
+        let time = ProcessInfo.processInfo.systemUptime - start
+        report(
+            CGFloat(picture.image.width) == frame.width * picture.scale && CGFloat(picture.image.height) == frame.height * picture.scale,
+            "A covered window is captured at its own size, without a shadow", time
+        )
+        let width = picture.image.width, data = pixels(of: picture.image) ?? Data()
+        var red = 0, blue = 0
+        for index in stride(from: 0, to: data.count, by: 4) {
+            if data[index] > 200, data[index + 2] < 80 { red += 1 }
+            if data[index + 2] > 200, data[index] < 80 { blue += 1 }
+        }
+        let share = Double(red) / Double(max(1, width * (picture.image.height - 64)))
+        report(share > 0.9 && blue == 0, "It is whole: \(Int(share * 100))% of its content is its own red, \(blue) pixels are the other's blue")
+        report(await SystemScreen().picture(ofWindow: 4_000_000_000) == nil, "A window that is gone gives no picture")
+    }
+
+    /// Whether a menu that is open in another app stays open, and is in the picture.
+    private static func checkOpenMenu() async {
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: testApp).first?.processIdentifier else {
+            return report(false, "The test app is running")
+        }
+        func menu() -> Bool {
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            return list.contains {
+                $0[kCGWindowOwnerPID as String] as? Int32 == pid && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow))
+            }
+        }
+        tell("openMenu")
+        for _ in 0..<40 where !menu() { await pause(0.05) }
+        guard menu() else { return print("  – The test app's menu did not open; not checked") }
+        await pause(0.2)
+        let overlay = CaptureOverlayController()
+        overlay.cover(ScreenFreezer.displays())
+        let frozen = try? await ScreenFreezer().freeze(ScreenFreezer.displays())
+        report(frozen != nil && menu(), "An open menu of another app survives the clear panels")
+        await pause(0.3)
+        report(menu(), "It is still open a moment later")
+        overlay.hide()
+        tell("closeMenu")
+        await pause(0.2)
+    }
+}
+
+private final class PatternView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        for x in 0..<30 { for y in 0..<20 {
+            NSColor(srgbRed: CGFloat(x) / 30, green: CGFloat(y) / 20, blue: (x + y) % 2 == 0 ? 1 : 0, alpha: 1).setFill()
+            NSRect(x: x * 10, y: y * 10, width: 10, height: 10).fill()
+        } }
+    }
+}

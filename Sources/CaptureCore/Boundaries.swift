@@ -1,0 +1,75 @@
+import CoreGraphics
+import Foundation
+
+/// A picture and how it is meant to be seen.
+public struct CapturedPicture: Sendable {
+    public let image: CGImage
+    /// Pixels per point.
+    public let scale: CGFloat
+
+    public init(image: CGImage, scale: CGFloat) {
+        self.image = image
+        self.scale = scale
+    }
+}
+
+/// A capture ready to be pasted or saved.
+public struct EncodedCapture: Sendable {
+    public let png: Data
+    /// Small, for the confirmation, with its size in points.
+    public let preview: CapturedPicture
+
+    public init(png: Data, preview: CapturedPicture) {
+        self.png = png
+        self.preview = preview
+    }
+}
+
+/// The screen as macOS shows it.
+@MainActor
+public protocol ScreenReading: AnyObject, Sendable {
+    /// Answers at once, without asking anyone.
+    var displays: [DisplaySnapshot] { get }
+    var pointer: CGPoint { get }
+    /// One picture per display, or an error when any of them is missing.
+    func freeze(_ displays: [DisplaySnapshot]) async throws -> [FrozenDisplay]
+    /// The windows on screen, front to back; nil when macOS does not say.
+    func windows() async -> [ScreenWindow]?
+    /// This window alone, as it is now; nil when it is gone or cannot be captured.
+    func picture(ofWindow id: UInt32) async -> CapturedPicture?
+}
+
+/// What covers the displays while the user chooses.
+@MainActor
+public protocol CaptureOverlayPresenting: AnyObject {
+    func cover(_ displays: [DisplaySnapshot])
+    func show(_ pictures: [FrozenDisplay])
+    func setMode(_ mode: CaptureMachine.Mode)
+    func highlight(_ highlight: CaptureHighlight?)
+    func hide()
+}
+
+/// The line in the corner.
+@MainActor
+public protocol CaptureNoticePresenting: AnyObject {
+    func show(_ notice: CaptureNotice, preview: CapturedPicture?, on display: DisplaySnapshot?)
+    /// Returns whether one was showing, which may still be on the screen for a moment.
+    func dismiss() -> Bool
+}
+
+public protocol CaptureEncoding: Sendable {
+    /// Cuts out these pixels, or takes all, and encodes them away from the main thread.
+    func encode(_ picture: CapturedPicture, pixels: CGRect?) async -> EncodedCapture?
+}
+
+@MainActor
+public protocol ClipboardWriting: AnyObject {
+    func write(png: Data) -> Bool
+}
+
+public protocol CaptureStoring: Sendable {
+    /// Writes a new file, never over another one. Nil is the default folder, which is created.
+    func save(_ png: Data, at date: Date, in folder: String?) async -> Bool
+    /// What the user calls the folder.
+    func name(of folder: String?) -> String
+}
