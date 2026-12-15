@@ -12,8 +12,8 @@ Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live che
 | Choosing it opens its window | Live with the test app, 62–111 ms | Works |
 | A window with tabs is one tile: changed tab, minimised, hidden | Live with a test app with three tabs | Works, except once (14); Finder and Safari not seen |
 | Open the switcher during a drag, point, let go of ⌥, drop | User: switching works. Live, simulated drag: pointing selects, also over icons | Works, apart from 17 |
-| Escape closes the switcher and cancels the drag | User: the switcher closed. Live through the running app, four times: the drag ends, the panel goes | Works |
-| Escape in the window the switcher brought forward cancels the drag | Live through the running app: cancelled, the window it came from in front again | Works; not yet tried by the user |
+| Escape closes the switcher and cancels the drag | User: works. Live through the running app, four times: the drag ends, the panel goes | Works |
+| Escape in the window the switcher brought forward cancels the drag | Live through the running app: cancelled, the window it came from in front again. User: works | Works |
 | Drop a file on a tile to open it | Simulated | Not proven |
 | No new permission | Probed: the kind of a file is told by its name, the file is not touched | Not seen with files in protected folders |
 | VoiceOver reads badges and apps | Simulated | Not proven |
@@ -38,7 +38,7 @@ Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live che
 
 | 15 | Major | User: after ⌥⇥ during a drag, Escape could not cancel the drag; the file had to be dropped somewhere. | With ⌥ held, Escape is the switcher's hot key and never reached the dragging app. That app now gets an Escape of its own, which cancels the drag even when it is not in front (seen live). Live check `drag` |
 | 16 | Major | Live check: over a tile's icon or picture, the switcher stopped following a drag, and a drop there did nothing. | Image views take part in drags by default. Nothing in the panel does now but the panel and the search field; test, and live check `drag` |
-| 17 | Major, open | User: three times, after a drag, the switcher stayed on screen with grey tiles until ⌥⇥ was pressed again, once right after Escape. | Not reproduced in fourteen simulated drags, five of them through the running app. The check after closing did not log, so either the session never ended or AppKit still had the panel. Sessions now log how they begin and end, both views of ⌥, each time the panel is shown, each time it comes on or goes off screen, and drags over it. If it comes on screen while closed, it is logged as an error and taken away |
+| 17 | Major, open | User: three times, after a drag, the switcher stayed on screen with grey tiles until ⌥⇥ was pressed again, once right after Escape. Not seen again in the user's tries with the new logging. | Not reproduced in fourteen simulated drags, five of them through the running app. The check after closing did not log, so either the session never ended or AppKit still had the panel. Sessions now log how they begin and end, both views of ⌥, each time the panel is shown, each time it comes on or goes off screen, and drags over it. If it comes on screen while closed, it is logged as an error and taken away |
 | 18 | Major | User: after letting go of ⌥ over another app during a drag, Escape did not cancel the drag. | Until the button goes up, Escape is AraUtils' and cancels the drag, bringing back its window. Live check `drag real handover` |
 | 19 | Major | Live check: after the hand-over, Escape went to the app just brought forward, not to the one dragging. | Bringing a window forward looks like a click to the event tap; the drag's app is noted when the session begins |
 ## Missing
