@@ -88,6 +88,14 @@ final class SwitcherFeature {
         keyboard.onCancel = { [weak coordinator] in coordinator?.cancel() }
         keyboard.onAction = { [weak coordinator] action in coordinator?.act(action) }
         keyboard.onHoldChanged = { [weak coordinator] isDown in coordinator?.holdChanged(isDown: isDown) }
+        keyboard.onDragCancelled = { [source] app, window in
+            // Back to where the drag came from, as macOS does when Escape cancels one.
+            if let window, let snapshot = source.orderedWindows.first(where: { $0.id == WindowID(window) }) {
+                focuser.focus(snapshot)
+            } else {
+                NSRunningApplication(processIdentifier: app)?.activate()
+            }
+        }
         panel.onPointerMoved = { [weak coordinator] index in coordinator?.pointerMoved(over: index) }
         panel.onPointerActivated = { [weak coordinator] index in coordinator?.pointerActivated(index) }
         panel.onAction = { [weak coordinator] action, index in coordinator?.act(action, at: index) }

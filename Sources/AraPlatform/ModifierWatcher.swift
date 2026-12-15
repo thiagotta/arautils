@@ -25,13 +25,20 @@ public final class ModifierWatcher: @unchecked Sendable {
     private let lock = NSLock()
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
-    private var clicked: pid_t?
+    private var clicked: (app: pid_t, window: CGWindowID)?
 
     /// The app the left mouse button last went down in, which is where a drag comes from.
     public var clickedApp: pid_t? {
         lock.lock()
         defer { lock.unlock() }
-        return clicked
+        return clicked?.app
+    }
+
+    /// The window it went down in, if there was one.
+    public var clickedWindow: CGWindowID? {
+        lock.lock()
+        defer { lock.unlock() }
+        return clicked.flatMap { $0.window == 0 ? nil : $0.window }
     }
 
     public init(handler: @escaping @MainActor (Modifiers) -> Void) {
@@ -107,8 +114,9 @@ public final class ModifierWatcher: @unchecked Sendable {
             reenable()
         case .leftMouseDown:
             let pid = pid_t(truncatingIfNeeded: event.getIntegerValueField(.eventTargetUnixProcessID))
+            let window = CGWindowID(truncatingIfNeeded: event.getIntegerValueField(.mouseEventWindowUnderMousePointer))
             lock.lock()
-            clicked = pid > 0 ? pid : nil
+            clicked = pid > 0 ? (pid, window) : nil
             lock.unlock()
         case .flagsChanged:
             let modifiers = Modifiers(event.flags)

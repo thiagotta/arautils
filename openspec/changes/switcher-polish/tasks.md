@@ -9,3 +9,4 @@
 - [x] 8. README, window-switcher.md, architecture, design system, journeys, roadmap
 - [x] 9. Screen review, QA
 - [x] 10. Fixes after use: Escape during a drag, icons in drags, the panel staying on screen; test and live check `drag`
+- [x] 11. Escape after the hand-over; the drag's app noted at the start; session log; live check `drag real handover`

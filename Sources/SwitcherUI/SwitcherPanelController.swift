@@ -290,7 +290,10 @@ public final class SwitcherPanelController: SwitcherPresenting {
     }
 
     public func dismiss() {
-        guard panel.isVisible else { return }
+        guard panel.isVisible else {
+            Log.switcher.notice("Closing, but the panel was not visible")
+            return
+        }
         // Giving the keyboard back is no reason to cancel what is ending already.
         stopWatchingFocus()
         panel.orderOut(nil)
@@ -308,9 +311,11 @@ public final class SwitcherPanelController: SwitcherPresenting {
         let presentation = presentations, number = CGWindowID(panel.windowNumber)
         let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.presentations == presentation, !self.panel.isVisible else { return }
+                guard let self, self.presentations == presentation else { return }
                 let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, number) as? [[String: Any]]
-                guard info?.first?[kCGWindowIsOnscreen as String] as? Bool == true else { return }
+                let isOnScreen = info?.first?[kCGWindowIsOnscreen as String] as? Bool == true
+                Log.switcher.notice("After closing: visible for AppKit \(self.panel.isVisible, privacy: .public), on screen \(isOnScreen, privacy: .public)")
+                guard !self.panel.isVisible, isOnScreen else { return }
                 Log.switcher.error("The switcher was still on screen after closing; taking it away again")
                 self.panel.orderFrontRegardless()
                 self.panel.orderOut(nil)

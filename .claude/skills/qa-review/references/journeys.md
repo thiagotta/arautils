@@ -88,6 +88,6 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 1. An unread message with two windows of the mail app. → Its first tile has the number the Dock has, the second none. Read it: gone the next time.
 2. Close the last window of an app that keeps running, search for it, Return. → It comes forward with a window. With the setting on, it is at the end of the list, also when the app in front has no window.
 3. A Finder window with three tabs: change the tab, minimise it, hide the Finder. → One tile each time, with the title of the front tab. *Caught: three while minimised.*
-4. Drag a file, hold ⌥, press ⇥, point at a window, also at its icon, let go of ⌥, drop. → The selection follows, it lands in that window. Again with Escape and ⌥ still held: the switcher goes and the drag is cancelled. *Caught: Escape did not reach the drag; icons interrupted it.*
+4. Drag a file, hold ⌥, press ⇥, point at a window, also at its icon, let go of ⌥, drop. → The selection follows, it lands in that window. Again with Escape and ⌥ still held: the switcher goes and the drag is cancelled. Again, let go of ⌥ over another app and press Escape: the drag is cancelled, its window in front. *Caught: Escape did not reach the drag, neither in the switcher nor after it; icons interrupted it.*
 5. After each of these, the switcher is gone. *Caught: twice it stayed, with grey tiles.*
 6. Drop a picture on a tile of Preview, then on one of Calculator. → It opens; nothing happens.

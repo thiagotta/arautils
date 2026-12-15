@@ -270,6 +270,7 @@ public final class SwitcherCoordinator {
 
     /// The modifier watcher saw the hold modifier change.
     public func holdChanged(isDown: Bool) {
+        if machine.isOpen { Log.switcher.notice("Hold \(isDown ? "down" : "up", privacy: .public), as the event tap says") }
         if !isDown { run(.holdReleased) }
     }
 
@@ -443,13 +444,21 @@ public final class SwitcherCoordinator {
     // MARK: Effects
 
     private func run(_ machineInput: SwitcherMachine.Input) {
+        lastInput = machineInput
         for effect in machine.handle(machineInput) { perform(effect) }
     }
+
+    /// For the log: what ended a session.
+    private var lastInput: SwitcherMachine.Input?
+    /// The hold modifier as polling last saw it, so that only changes are logged.
+    private var polledHold: Bool?
 
     private func perform(_ effect: SwitcherMachine.Effect) {
         switch effect {
         case .beginSession:
             sessionNumber += 1
+            polledHold = nil
+            Log.switcher.notice("Session \(self.sessionNumber, privacy: .public) began")
             input.sessionDidBegin(scope)
             let remaining = max(0, configuration.showDelay - (scheduler.now - pressedAt))
             showTimer = scheduler.after(remaining) { [weak self] in self?.run(.showDelayElapsed) }
@@ -500,6 +509,7 @@ public final class SwitcherCoordinator {
             perform(action, at: index)
 
         case .endSession:
+            Log.switcher.notice("Session \(self.sessionNumber, privacy: .public) ended by \(self.lastInput.map { String(describing: $0) } ?? "?", privacy: .public)")
             leaving.values.forEach { $0.cancel() }
             leaving = [:]
             asked = []
@@ -602,6 +612,12 @@ public final class SwitcherCoordinator {
     }
 
     private func checkHold() {
-        if machine.isOpen, !input.isHoldDown { run(.holdReleased) }
+        guard machine.isOpen else { return }
+        let isDown = input.isHoldDown
+        if polledHold != isDown {
+            polledHold = isDown
+            Log.switcher.notice("Hold \(isDown ? "down" : "up", privacy: .public), as polling says")
+        }
+        if !isDown { run(.holdReleased) }
     }
 }

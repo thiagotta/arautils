@@ -80,6 +80,9 @@ public final class SwitcherKeyboard: SessionInput {
     public var onAction: (@MainActor (WindowAction) -> Void)?
     public var onSearch: (@MainActor () -> Void)?
     public var onHoldChanged: (@MainActor (Bool) -> Void)?
+    /// Escape cancelled a drag that went on in another app after the switcher: the app and the
+    /// window the drag came from.
+    public var onDragCancelled: (@MainActor (pid_t, CGWindowID?) -> Void)?
 
     private static let actionKeys: [(Character, WindowAction)] = [
         ("w", .close), ("m", .minimize), ("f", .fullscreen), ("h", .hideApp), ("q", .quitApp),
@@ -105,6 +108,14 @@ public final class SwitcherKeyboard: SessionInput {
     private let repeater = KeyRepeater()
     private var watcher: ModifierWatcher?
     private var isShiftDown = false
+    /// Escape for a drag that goes on after the session, until the button goes up.
+    private var dragKeys: [HotkeyCenter.Registration] = []
+    private var dragTimer: Timer?
+    /// The session's Escape has cancelled the drag already.
+    private var hasCancelledDrag = false
+    /// Where a drag under way when the session began comes from. Noted then, because bringing a
+    /// window forward looks like a click to the event tap.
+    private var dragSource: (app: pid_t, window: CGWindowID?)?
     private var wakeToken: NSObjectProtocol?
 
     public init() {}
@@ -168,7 +179,8 @@ public final class SwitcherKeyboard: SessionInput {
     }
 
     public func deactivate() {
-        sessionDidEnd()
+        dropSessionKeys()
+        releaseDragEscape()
         triggerKeys.forEach(hotkeys.unregister)
         triggerKeys = []
         watcher?.stop()
@@ -184,6 +196,9 @@ public final class SwitcherKeyboard: SessionInput {
     public func sessionDidBegin(_ scope: SwitcherScope) {
         guard sessionKeys.isEmpty else { return }
         self.scope = scope
+        releaseDragEscape()
+        hasCancelledDrag = false
+        dragSource = draggingApp.map { ($0, watcher?.clickedWindow) }
         // Changes can be missed, and ⇧ held from opening backwards must not count as a press.
         isShiftDown = ModifierWatcher.current.contains(.shift)
         func add(
@@ -207,8 +222,10 @@ public final class SwitcherKeyboard: SessionInput {
         }
         add(KeyCode.escape, repeats: false) { [weak self] in
             // With ⌥ held, Escape is the switcher's; during a drag it is also meant for the drag.
-            if DragCancellation.isButtonDown, let app = self?.watcher?.clickedApp, app != ProcessInfo.processInfo.processIdentifier {
+            if let self, let app = self.dragSource?.app, DragCancellation.isButtonDown {
+                Log.switcher.notice("Escape during a drag: cancelling it")
                 DragCancellation.sendEscape(to: app)
+                self.hasCancelledDrag = true
             }
             self?.onCancel?()
         }
@@ -230,14 +247,60 @@ public final class SwitcherKeyboard: SessionInput {
 
     /// The shortcuts that open the switcher stay and step through the results.
     public func searchDidBegin() -> Modifiers {
-        sessionDidEnd()
+        dropSessionKeys()
         return hold.intersection(ModifierWatcher.current)
     }
 
     public func sessionDidEnd() {
+        dropSessionKeys()
+        defer { dragSource = nil }
+        guard !hasCancelledDrag, DragCancellation.isButtonDown, let source = dragSource else { return }
+        holdDragEscape(for: source.app, window: source.window)
+    }
+
+    private func dropSessionKeys() {
         repeater.stop()
         sessionKeys.forEach(hotkeys.unregister)
         sessionKeys = []
+    }
+
+    // MARK: Drags
+
+    /// The app the button last went down in while it is still down, unless that is AraUtils.
+    private var draggingApp: pid_t? {
+        guard DragCancellation.isButtonDown, let app = watcher?.clickedApp, app != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return app
+    }
+
+    /// The drag goes on in another app, where Escape would not reach it. Until the button goes up,
+    /// Escape cancels it, as it does without the switcher, and goes back to where it came from.
+    private func holdDragEscape(for app: pid_t, window: CGWindowID?) {
+        releaseDragEscape()
+        for modifiers in [Modifiers(), hold] {
+            let registration = hotkeys.register(KeyCombo(keyCode: KeyCode.escape, modifiers: modifiers)) { [weak self] _ in
+                Log.switcher.notice("Escape after the switcher: cancelling the drag")
+                DragCancellation.sendEscape(to: app)
+                self?.releaseDragEscape()
+                self?.onDragCancelled?(app, window)
+            }
+            if let registration { dragKeys.append(registration) }
+        }
+        Log.switcher.notice("Escape is kept for the drag (\(self.dragKeys.count, privacy: .public) keys)")
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if !DragCancellation.isButtonDown { self?.releaseDragEscape() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        dragTimer = timer
+    }
+
+    private func releaseDragEscape() {
+        if !dragKeys.isEmpty { Log.switcher.notice("Escape is free again") }
+        dragTimer?.invalidate()
+        dragTimer = nil
+        dragKeys.forEach(hotkeys.unregister)
+        dragKeys = []
     }
 
     /// Global shortcuts fire once per press; repeat the step while the key and the hold modifier
