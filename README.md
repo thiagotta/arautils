@@ -42,7 +42,8 @@ Hold ⌥, press ⇥, let go: you are in the window you wanted. Not just the app,
 Press ⇧⌘2, drag over what you want to show, paste it. The screen stands still while you choose.
 
 - **An area, a window or the whole screen.** Space switches to windows, ⇧⌘1 takes the screen.
-- **Sharp at its size.** Pixel-exact, and pasted at the size you saw it.
+- **To the pixel.** A magnifier while you aim, arrow keys to nudge, and the last area again with one shortcut.
+- **Sharp at its size.** Pasted at the size you saw it.
 - **Copied, saved or both**, without the app you were in losing its place.
 
 [All keys and options →](docs/screen-capture.md)

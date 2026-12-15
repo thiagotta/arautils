@@ -10,6 +10,8 @@ public enum CaptureNotice: Equatable, Sendable {
     /// Neither the folder nor the clipboard took it.
     case lost
     case captureFailed
+    /// The previous area was on a display that is gone, and fits on no other.
+    case previousAreaGone
 
     /// What became of a capture that was to go to `destination`.
     public static func result(_ destination: CaptureDestination, copied: Bool, saved: Bool, folder: String) -> CaptureNotice {
@@ -44,6 +46,7 @@ public enum CaptureNotice: Equatable, Sendable {
         case .notCopied: "The capture could not be copied. Try again."
         case .lost: "The capture could be neither saved nor copied."
         case .captureFailed: "The screen could not be captured. Check Screen Recording under Permissions… in the menu."
+        case .previousAreaGone: "The previous area was on a display that is not connected."
         }
     }
 }

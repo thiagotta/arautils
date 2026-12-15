@@ -27,6 +27,7 @@ In the spirit of Shottr: instant capture, precise selection, quick annotation, n
 | # | Change | Scope | Status |
 |---|---|---|---|
 | 9 | `capture-area` | Capture an area, a window or the full screen on a frozen screen; copy, save or both; its own page in the settings | Done; seen in use except VoiceOver and two displays |
+| 10 | `capture-precision` | Magnifier, selecting and adjusting by keys, Space to move, square and from the centre, capture the previous area | Done; seen in use except VoiceOver and two displays |
 
 ## Cross-cutting
 

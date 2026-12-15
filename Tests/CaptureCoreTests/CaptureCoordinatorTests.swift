@@ -27,6 +27,8 @@ private func image(_ width: Int, _ height: Int) -> CGImage {
     }
     func windows() async -> [ScreenWindow]? { [window] }
     func picture(ofWindow id: UInt32) async -> CapturedPicture? { alone }
+    var moved: [CGPoint] = []
+    func movePointer(to point: CGPoint) { moved.append(point); pointer = point }
 }
 
 @MainActor private final class Overlay: CaptureOverlayPresenting {
@@ -34,7 +36,9 @@ private func image(_ width: Int, _ height: Int) -> CGImage {
     func cover(_ displays: [DisplaySnapshot]) { isUp = true }
     func show(_ pictures: [FrozenDisplay]) { shows += 1 }
     func setMode(_ mode: CaptureMachine.Mode) {}
-    func highlight(_ highlight: CaptureHighlight?) {}
+    var highlights: [CaptureHighlight?] = [], focus: MagnifierFocus?
+    func highlight(_ highlight: CaptureHighlight?) { highlights.append(highlight) }
+    func magnify(_ focus: MagnifierFocus?) { self.focus = focus }
     func hide() { isUp = false }
 }
 
@@ -190,5 +194,54 @@ private actor Store: CaptureStoring {
         #expect(!f.overlay.isUp)
         try? await Task.sleep(for: .milliseconds(50))
         #expect(f.overlay.shows == 0 && f.notices.shown.isEmpty)
+    }
+
+    @Test func theAreaCapturedIsKeptAndCapturedAgain() async {
+        let f = Fixture()
+        var kept: [PreviousArea] = []
+        f.coordinator.onAreaCaptured = { kept.append($0) }
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        #expect(kept == [PreviousArea(display: 1, rect: CGRect(x: 10, y: 10, width: 10, height: 20))])
+        #expect(f.coordinator.previousArea == kept.first)
+        f.coordinator.trigger(.previousArea)
+        #expect(!f.overlay.isUp, "no overlay")
+        await f.wait { f.notices.shown.count == 2 }
+        #expect(f.clipboard.contents.suffix(2) == ["20 20 20 40", "20 20 20 40"])
+    }
+
+    @Test func aPreviousAreaWithoutItsDisplayIsReported() async {
+        let f = Fixture()
+        f.coordinator.previousArea = PreviousArea(display: 9, rect: CGRect(x: 50, y: 50, width: 500, height: 50))
+        f.coordinator.trigger(.previousArea)
+        #expect(f.notices.shown == [.previousAreaGone] && f.clipboard.contents == ["before"])
+    }
+
+    @Test func keysMoveThePointerAndTheMagnifierFollows() async {
+        let f = Fixture()
+        f.coordinator.showsMagnifier = true
+        await f.choose()
+        #expect(f.overlay.focus == MagnifierFocus(point: CGPoint(x: 5, y: 5), display: 1))
+        f.coordinator.arrow(ArrowKey(dx: 1, dy: 0))
+        // From pixel 10 to 11 of a display at 2×, in its middle.
+        #expect(f.screen.moved == [CGPoint(x: 5.75, y: 5.25)] && f.overlay.focus?.point == CGPoint(x: 5.75, y: 5.25))
+        f.coordinator.confirm()
+        f.coordinator.arrow(ArrowKey(dx: 10, dy: 10, large: true))
+        f.coordinator.confirm()
+        await f.coordinator.settle()
+        #expect(f.clipboard.contents.last == "11 10 101 101", "both corner pixels are in it")
+    }
+
+    @Test func adjustingWaitsForReturn() async {
+        let f = Fixture()
+        f.coordinator.adjustsBeforeCapturing = true
+        await f.choose()
+        f.drag()
+        #expect(f.overlay.isUp && f.coordinator.isChoosing)
+        f.coordinator.arrow(ArrowKey(dx: 0, dy: 1, edge: true))
+        f.coordinator.confirm()
+        await f.coordinator.settle()
+        #expect(f.clipboard.contents.last == "20 20 20 41")
     }
 }

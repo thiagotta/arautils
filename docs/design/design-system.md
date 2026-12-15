@@ -60,6 +60,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Badge fill | black at 65% in both appearances, white symbol, hairline white outline at 50% |
 | Capture dimming (`captureDim`) | black at 25%, in both appearances |
 | Capture edge (`captureEdge`, `captureEdgeOutline`) | white, 1 pt (2 pt under Increase Contrast), with a black hairline outside |
+| Magnifier grid (`captureGrid`) | black at 15% |
 
 ### Motion
 
@@ -120,6 +121,10 @@ A note below the results, outside what scrolls: one caption line and one small b
 One borderless panel per display, above everything including the menu bar. Clear until the frozen picture is there, then the picture at its exact size under `captureDim`. What is chosen is not dimmed: an area has the capture edge around it, a window `selectionFill` and the selection ring. The edge lies outside the selection, and inside the display where the two meet.
 
 The size is a capsule in the badge fill, `type.measure`, 20 pt high, `space.sm` below the lower right corner of the selection; above it when there is no room below, and inside when there is none at all. Crosshair for an area, arrow for a window. No animation.
+
+Magnifier: `Capture.magnifierPixels` (15) pixels across at `Capture.magnifierZoom` (8 pt each), so 120 pt, drawn without smoothing, `radius.tile`, with the capture edge around it, a grid in `captureGrid` and the pixel under the pointer framed by the capture edge. `space.xl` below and right of the pointer, on the other side where there is no room, and away from the size label. Beyond the display it is black. Only while an area is chosen or drawn.
+
+Handles of a selection that is adjusted: `Capture.handleSize` (8 pt) squares in the capture edge colour with a hairline of the outline, at the corners and, on sides of 40 pt or more, in the middle. The system's frame resize pointers over them, open and closed hand inside.
 
 ### Confirmation in the corner
 

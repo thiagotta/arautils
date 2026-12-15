@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startCapturing() {
         capture.isAllowed = { [weak self] in self?.permissions.screenRecording == .allowed }
         capture.onNotAllowed = { [weak self] in self?.showOnboarding() }
+        capture.onAreaCaptured = { [weak self] in self?.settings.capture.previousArea = $0 }
         switcher.onOpen = { [weak self] in self?.capture.interrupt() }
         capture.start(settings.capture)
         settings.$capture

@@ -12,14 +12,14 @@ import UniformTypeIdentifiers
 
 /// The pages of the settings: the app itself, then those of each utility.
 enum SettingsCategory: String, CaseIterable {
-    case general, shortcuts, windows, search, exceptions, capture
+    case general, shortcuts, windows, search, exceptions, captureShortcuts, capture
 
     /// The utility a page belongs to; nil for the app itself.
     var utility: String? {
         switch self {
         case .general: nil
         case .shortcuts, .windows, .search, .exceptions: Self.switcher
-        case .capture: "Screenshots"
+        case .captureShortcuts, .capture: "Screenshots"
         }
     }
     static let switcher = "Window Switcher"
@@ -31,6 +31,7 @@ enum SettingsCategory: String, CaseIterable {
         case .windows: "Windows"
         case .search: "Search"
         case .exceptions: "Exceptions"
+        case .captureShortcuts: "Shortcuts"
         case .capture: "Capture"
         }
     }
@@ -42,6 +43,7 @@ enum SettingsCategory: String, CaseIterable {
         case .windows: "rectangle.on.rectangle"
         case .search: "magnifyingglass"
         case .exceptions: "nosign.app"
+        case .captureShortcuts: "keyboard"
         case .capture: "camera.viewfinder"
         }
     }
@@ -249,8 +251,11 @@ struct SettingsDetail: View {
             case .windows: WindowsPage(store: store)
             case .search: Section { BrowserTabRows(isOn: $store.switcher.findsTabs, browsers: browsers, actions: actions) }
             case .exceptions: Section { ExceptionRows(exceptions: $store.switcher.exceptions) }
-            case .capture:
-                CapturePage(store: store, recorder: recorder, screenRecording: permissions.screenRecording, showPermissions: actions.showPermissions)
+            case .captureShortcuts, .capture:
+                CapturePage(
+                    part: navigation.category == .capture ? .options : .shortcuts, store: store, recorder: recorder,
+                    screenRecording: permissions.screenRecording, showPermissions: actions.showPermissions
+                )
             }
         }
         .formStyle(.grouped)
@@ -492,7 +497,11 @@ private struct ShortcutField: View {
 }
 
 /// Everything about capturing the screen.
+/// The two pages of the screenshots: their shortcuts, and how capturing works.
 private struct CapturePage: View {
+    enum Part { case shortcuts, options }
+
+    let part: Part
     @ObservedObject var store: SettingsStore
     @ObservedObject var recorder: ShortcutRecorder
     let screenRecording: Permissions.ScreenRecording
@@ -513,8 +522,25 @@ private struct CapturePage: View {
                 }
             }
         }
-        Section("Shortcuts") {
-            ForEach(CaptureKind.allCases, id: \.self) { CaptureShortcutRow(kind: $0, store: store, recorder: recorder) }
+        if part == .shortcuts {
+            Section {
+                ForEach(CaptureKind.allCases, id: \.self) { CaptureShortcutRow(kind: $0, store: store, recorder: recorder) }
+            }
+        } else {
+            options
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        Section("Selecting") {
+            Toggle(isOn: $store.capture.showsMagnifier) {
+                Text("Magnifier")
+                Text("The pixels under the pointer, enlarged.")
+            }
+            Toggle(isOn: $store.capture.adjustsBeforeCapturing) {
+                Text("Adjust before capturing")
+                Text("After you let go, move the edges and press Return to capture.")
+            }
         }
         Section("After Capturing") {
             Picker("Captures are", selection: $store.capture.destination) {
@@ -562,13 +588,13 @@ private struct CaptureShortcutRow: View {
                 ShortcutField(purpose: purpose, shortcut: shortcut, recorder: recorder)
             }
         } label: {
-            Text(kind == .area ? "Capture area" : "Capture full screen")
+            Text(kind.title)
             if let refusal = recorder.refusal, recorder.refusedScope == purpose {
                 Text.problem(refusal, .red)
             } else if recorder.recording == purpose {
                 Text("Press Escape to cancel.")
             } else {
-                Text(kind == .area ? "Drag over an area, or press Space and click a window." : "The screen the pointer is on.")
+                Text(kind.explanation)
                 if let shortcut, let warning = recorder.warning(about: shortcut, for: purpose) { Text.problem(warning, .orange) }
             }
         }
@@ -723,6 +749,24 @@ private struct ExceptionRows: View {
         for url in panel.urls {
             guard let id = Bundle(url: url)?.bundleIdentifier else { continue }
             add(AppException(bundleID: id, name: FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")))
+        }
+    }
+}
+
+private extension CaptureKind {
+    var title: String {
+        switch self {
+        case .area: "Capture area"
+        case .fullScreen: "Capture full screen"
+        case .previousArea: "Capture previous area"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .area: "Drag over an area, or press Space and click a window."
+        case .fullScreen: "The screen the pointer is on."
+        case .previousArea: "The same area as last time, at once."
         }
     }
 }

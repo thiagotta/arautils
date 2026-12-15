@@ -104,6 +104,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         menu.addItem(item("Capture Area", #selector(captureArea), shortcut: settings.capture.shortcuts[.area]))
         menu.addItem(item("Capture Full Screen", #selector(captureFullScreen), shortcut: settings.capture.shortcuts[.fullScreen]))
+        let previous = item("Capture Previous Area", #selector(capturePreviousArea), shortcut: settings.capture.shortcuts[.previousArea])
+        // Without an action the menu shows it dimmed.
+        if settings.capture.previousArea == nil { previous.action = nil }
+        menu.addItem(previous)
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Permissions…", #selector(openPermissions)))
@@ -127,6 +131,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func captureArea() { capture(.area) }
 
     @objc private func captureFullScreen() { capture(.fullScreen) }
+
+    @objc private func capturePreviousArea() { capture(.previousArea) }
 
     @objc private func openSearch() { search() }
 

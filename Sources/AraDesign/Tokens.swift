@@ -57,8 +57,21 @@ public enum Tokens {
         public static var captureDim: NSColor { NSColor(white: 0, alpha: 0.25) }
         public static var captureEdge: NSColor { .white }
         public static var captureEdgeOutline: NSColor { .black }
+        /// Between the pixels in the magnifier.
+        public static var captureGrid: NSColor { NSColor(white: 0, alpha: 0.15) }
         /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.
         public static var thumbnailOutline: NSColor { .separatorColor }
+    }
+
+    /// Sizes on the capture overlay.
+    public enum Capture {
+        /// Pixels across the magnifier; odd, so that one is in the middle.
+        public static let magnifierPixels = 15
+        /// Points per pixel in the magnifier.
+        public static let magnifierZoom: CGFloat = 8
+        public static var magnifierSize: CGFloat { CGFloat(magnifierPixels) * magnifierZoom }
+        /// The squares at the corners and sides of a selection that is adjusted.
+        public static let handleSize: CGFloat = 8
     }
 
     public enum Motion {

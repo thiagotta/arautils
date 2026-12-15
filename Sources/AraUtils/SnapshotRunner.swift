@@ -140,12 +140,15 @@ enum SnapshotRunner {
             print(url.path)
             written += 1
         }
-        for (name, highlight) in CaptureFixtures.highlights {
-            for (isDark, hasContrast, suffix) in [(false, false, "light"), (true, false, "dark"), (false, true, "contrast")] {
-                // Only these two have something that changes.
-                if hasContrast, name != "dragging", name != "window" { continue }
+        for (name, highlight, magnifier) in CaptureFixtures.highlights {
+            for (isDark, hasContrast, scale, suffix) in [
+                (false, false, 2.0, "light"), (true, false, 2, "dark"), (false, true, 2, "contrast"), (false, false, 1, "1x"),
+            ] {
+                // Only these have something that changes.
+                if hasContrast, !["dragging", "window", "magnifier", "adjusting"].contains(name) { continue }
+                if scale == 1, !["magnifier", "magnifier-dragging"].contains(name) { continue }
                 let url = directory.appendingPathComponent("capture-\(name)-\(suffix).png")
-                let image = CaptureFixtures.overlay(highlight, darkScreen: isDark, increasedContrast: hasContrast)
+                let image = CaptureFixtures.overlay(highlight, magnifier: magnifier, darkScreen: isDark, increasedContrast: hasContrast, scale: CGFloat(scale))
                 let png = image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
                 count(png.map { (try? $0.write(to: url)) != nil } ?? false, url)
             }
@@ -159,7 +162,7 @@ enum SnapshotRunner {
             ("long-folder", .copiedAndSaved(folder: "A folder with quite a long name for pictures"), CGSize(width: 200, height: 112)),
             ("copied-instead", .copiedInstead(folder: folder), nil), ("not-saved", .copiedNotSaved(folder: folder), nil),
             ("not-copied", .notCopied, nil), ("saved-not-copied", .savedNotCopied(folder: folder), nil), ("lost", .lost, nil),
-            ("failed", .captureFailed, nil),
+            ("failed", .captureFailed, nil), ("previous-gone", .previousAreaGone, nil),
         ]
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
@@ -217,11 +220,11 @@ enum SnapshotRunner {
         }
         func capture(
             _ recorder: ShortcutRecorder = ShortcutRecorder(), screenRecording: Permissions.ScreenRecording = .allowed,
-            _ change: (inout CaptureSettings) -> Void = { _ in }
+            options: Bool = false, _ change: (inout CaptureSettings) -> Void = { _ in }
         ) -> AnyView {
             let store = SettingsStore(defaults: nil)
             change(&store.capture)
-            return page(.capture, store, recorder, screenRecording: screenRecording)
+            return page(options ? .capture : .captureShortcuts, store, recorder, screenRecording: screenRecording)
         }
         func recorderWithTakenKeys() -> ShortcutRecorder {
             var system = ShortcutRecorder.System()
@@ -230,7 +233,12 @@ enum SnapshotRunner {
         }
         return [
             ("capture", capture()),
-            ("capture-saved", capture { $0.destination = .save }),
+            ("capture-options", capture(options: true)),
+            ("capture-saved", capture(options: true) { $0.destination = .save }),
+            ("capture-both-options", capture(options: true) {
+                $0.destination = .copyAndSave
+                $0.folder = "/Applications"
+            }),
             ("capture-both", capture {
                 $0.destination = .copyAndSave
                 $0.folder = "/Applications"
@@ -244,7 +252,13 @@ enum SnapshotRunner {
             ))),
             ("capture-conflict", capture(recorderWithTakenKeys()) { $0.setShortcut(KeyCombo(keyCode: 21, modifiers: [.command, .shift]), for: .area) }),
             ("capture-no-permission", capture(screenRecording: .missing) { $0.destination = .copyAndSave }),
+            ("capture-no-permission-options", capture(screenRecording: .missing, options: true) { $0.destination = .copyAndSave }),
             ("capture-restart", capture(screenRecording: .allowedAfterRestart)),
+            ("capture-precise", capture(options: true) {
+                $0.showsMagnifier = false
+                $0.adjustsBeforeCapturing = true
+            }),
+            ("capture-previous", capture { $0.setShortcut(KeyCombo(keyCode: 21, modifiers: [.command, .shift, .option]), for: .previousArea) }),
             ("general", general()),
             ("general-changed", general(LoginItem(state: .on), icon: false)),
             ("general-approval", general(LoginItem(state: .needsApproval))),

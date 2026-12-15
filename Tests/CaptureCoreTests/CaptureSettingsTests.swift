@@ -1,3 +1,4 @@
+import CoreGraphics
 import AraCore
 import Foundation
 import Testing
@@ -11,6 +12,7 @@ private func combo(_ code: UInt32, _ modifiers: Modifiers) -> KeyCombo { KeyComb
         #expect(settings == CaptureSettings())
         #expect(settings.shortcuts == [.area: combo(19, [.command, .shift]), .fullScreen: combo(18, [.command, .shift])])
         #expect(settings.destination == .copy && settings.folder == nil)
+        #expect(settings.showsMagnifier && !settings.adjustsBeforeCapturing && settings.previousArea == nil)
     }
 
     @Test func survivesBeingStored() {
@@ -24,6 +26,12 @@ private func combo(_ code: UInt32, _ modifiers: Modifiers) -> KeyCombo { KeyComb
         settings.folder = nil
         let again = settings.stored
         #expect(CaptureSettings(reading: { again[$0] }) == settings)
+        settings.showsMagnifier = false
+        settings.adjustsBeforeCapturing = true
+        settings.previousArea = PreviousArea(display: 3, rect: CGRect(x: 10, y: 20.5, width: 300, height: 200))
+        settings.setShortcut(combo(21, [.command, .shift]), for: .previousArea)
+        let precise = settings.stored
+        #expect(CaptureSettings(reading: { precise[$0] }) == settings)
     }
 
     @Test func damagedValuesBecomeTheDefault() {
@@ -31,6 +39,8 @@ private func combo(_ code: UInt32, _ modifiers: Modifiers) -> KeyCombo { KeyComb
             "capture.shortcut.area.keyCode": 4000, "capture.shortcut.area.modifiers": "x",
             "capture.shortcut.fullScreen.keyCode": 18, "capture.shortcut.fullScreen.modifiers": 8,
             "capture.destination": "upload", "capture.folder": 7,
+            "capture.magnifier": "yes", "capture.adjustsBeforeCapturing": 3, "capture.previousArea": "here",
+            "capture.shortcut.previousArea.keyCode": 1, "capture.shortcut.previousArea.modifiers": 0,
         ]
         #expect(CaptureSettings(reading: { damaged[$0] }) == CaptureSettings())
         #expect(CaptureSettings(reading: { $0 == "capture.folder" ? "relative" : nil }).folder == nil)

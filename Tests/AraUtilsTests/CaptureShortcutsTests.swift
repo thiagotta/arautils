@@ -74,4 +74,13 @@ private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
         #expect(KeyCombo(keyCode: KeyCode.upArrow, modifiers: .option).menuKey == nil)
         #expect(two.menuKey?.count == 1)
     }
+
+    @Test func thePreviousAreaHasNoShortcutUntilOneIsChosen() {
+        let f = Fixture()
+        f.shortcuts.start(CaptureSettings.defaultShortcuts)
+        #expect(f.keys == [one, two])
+        #expect(f.shortcuts.set(six, for: .previousArea) && f.keys == [one, two, six])
+        f.registered[six]?()
+        #expect(f.captured == [.previousArea])
+    }
 }

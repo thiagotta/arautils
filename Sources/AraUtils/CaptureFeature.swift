@@ -90,6 +90,10 @@ final class CaptureFeature {
     var isAllowed: () -> Bool = { false }
     /// Called instead of capturing when it does not.
     var onNotAllowed: () -> Void = {}
+    /// Each area captured, to be kept in the settings.
+    var onAreaCaptured: (PreviousArea) -> Void = { _ in } {
+        didSet { coordinator.onAreaCaptured = onAreaCaptured }
+    }
 
     init() {
         coordinator = CaptureCoordinator(
@@ -97,11 +101,7 @@ final class CaptureFeature {
         )
         shortcuts = CaptureShortcuts { [weak self] in self?.capture($0) }
         overlay.allowPointer = { PrivateSymbols.allowPointerInBackground() }
-        overlay.onPointerDown = { [coordinator] in coordinator.pointerDown(at: $0, display: $1) }
-        overlay.onPointerMoved = { [coordinator] in coordinator.pointerMoved(to: $0) }
-        overlay.onPointerUp = { [coordinator] in coordinator.pointerUp(at: $0) }
-        overlay.onSpace = { [coordinator] in coordinator.space() }
-        overlay.onBack = { [coordinator] in coordinator.back() }
+        overlay.connect(to: coordinator)
         overlay.onKeyboardLost = { [coordinator] in coordinator.interrupt() }
     }
 
@@ -122,6 +122,9 @@ final class CaptureFeature {
     func apply(_ settings: CaptureSettings) {
         coordinator.destination = settings.destination
         coordinator.folder = settings.folder
+        coordinator.showsMagnifier = settings.showsMagnifier
+        coordinator.adjustsBeforeCapturing = settings.adjustsBeforeCapturing
+        coordinator.previousArea = settings.previousArea
     }
 
     /// Ends choosing without a capture.
@@ -132,6 +135,8 @@ final class CaptureFeature {
             Log.capture.info("Screen Recording is not allowed; showing the setup window")
             return onNotAllowed()
         }
+        // Nothing to capture again yet: the menu item is dimmed, and the shortcut says no.
+        if kind == .previousArea, coordinator.previousArea == nil { return NSSound.beep() }
         coordinator.trigger(kind)
     }
 

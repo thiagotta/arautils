@@ -117,7 +117,8 @@ private func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         _ = machine.handle(.space)
         #expect(machine.handle(.space) == [.setMode(.area), .highlight(nil)])
         _ = machine.handle(.pointerDown(at(0, 0), display: 1))
-        #expect(machine.handle(.space) == [], "not while dragging")
+        #expect(machine.handle(.space) == [], "while dragging it moves the selection instead")
+        _ = machine.handle(.spaceUp)
         #expect(machine.handle(.pointerUp(at(50, 50))).last == .deliver(.area(CGRect(x: 0, y: 0, width: 50, height: 50), on: first)))
     }
 

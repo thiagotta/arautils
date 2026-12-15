@@ -101,3 +101,9 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 5. ⇧⌘2 and watch the pointer. → A crosshair while choosing an area, an arrow after Space. *Caught: it stayed an arrow, because macOS ignores the pointer of an app that is not active.*
 6. ⇧⌘2, then Escape; again, and press keys or ⌘Q. → Nothing reaches the app below; Escape leaves.
 7. Saving to a folder on a disk that is then ejected. → Copied instead, and the corner says so.
+8. ⇧⌘2, move slowly near each screen edge. → The magnifier shows sharp pixels, the framed one under the pointer, and flips sides; it is not in the capture. *Caught: smoothed, wrong pixels.*
+9. ⇧⌘2 without the mouse: arrows, Return, arrows, Return. → Both corner pixels are in the capture. On Retina the pointer moves every second press; the size moves every press.
+10. While dragging hold Space, then ⇧, then ⌥. → Moves, square, from the centre; letting go of each returns to resizing.
+11. With "Adjust before capturing": drag, let go, drag a handle, ⌥→, Return. → Handles, the edge moves, Return captures; Escape goes back to choosing.
+12. Capture Previous Area from the menu, then after restarting AraUtils. → The same area, at once, no overlay. Dimmed in the menu before the first capture.
+13. Every settings page of Screenshots on the smallest display. → No scrolling. *Caught: the Capture page scrolled once the precision rows came.*

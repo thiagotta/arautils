@@ -32,6 +32,12 @@ public final class CaptureCoordinator {
 
     public var destination = CaptureDestination.copy
     public var folder: String?
+    public var showsMagnifier = false
+    public var adjustsBeforeCapturing = false
+    /// Kept up to date by every area captured.
+    public var previousArea: PreviousArea?
+    /// Called with each area that is captured, for keeping it.
+    public var onAreaCaptured: ((PreviousArea) -> Void)?
 
     public init(
         screen: ScreenReading, overlay: CaptureOverlayPresenting, notices: CaptureNoticePresenting, encoder: CaptureEncoding,
@@ -57,8 +63,9 @@ public final class CaptureCoordinator {
         let ready = PerfSpan("capture.ready")
         summon = PerfSpan("capture.summon")
         let displays = screen.displays
-        Log.capture.info("Capture of \(kind == .area ? "an area" : "the full screen", privacy: .public) began on \(displays.count) display(s)")
-        send(.trigger(kind, displays: displays, pointer: screen.pointer))
+        Log.capture.info("Capture of \(kind.rawValue, privacy: .public) began on \(displays.count) display(s)")
+        let options = CaptureOptions(showsMagnifier: showsMagnifier, adjusts: adjustsBeforeCapturing, previousArea: previousArea)
+        send(.trigger(kind, displays: displays, pointer: screen.pointer, options: options))
         ready.end()
     }
 
@@ -69,7 +76,17 @@ public final class CaptureCoordinator {
         span.end()
     }
     public func pointerUp(at point: CGPoint) { send(.pointerUp(point)) }
+    public func doubleClick(at point: CGPoint) { send(.doubleClick(point)) }
     public func space() { send(.space) }
+    public func spaceUp() { send(.spaceUp) }
+    public func arrow(_ key: ArrowKey) {
+        let span = PerfSpan("capture.key")
+        send(.arrow(key))
+        span.end()
+    }
+    /// Return or Enter.
+    public func confirm() { send(.confirm) }
+    public func modifiers(square: Bool, centred: Bool) { send(.modifiers(square: square, centred: centred)) }
     public func back() { send(.back) }
     /// Ends choosing without a capture.
     public func interrupt() {
@@ -101,6 +118,8 @@ public final class CaptureCoordinator {
             endSummon()
         case .setMode(let mode): overlay.setMode(mode)
         case .highlight(let highlight): overlay.highlight(highlight)
+        case .magnifier(let focus): overlay.magnify(focus)
+        case .movePointer(let point): screen.movePointer(to: point)
         case .hide:
             let span = PerfSpan("capture.dismiss")
             overlay.hide()
@@ -108,11 +127,18 @@ public final class CaptureCoordinator {
             endSummon()
         case .deliver(let target):
             Log.capture.info("Delivering \(Self.describe(target), privacy: .public)")
+            if case .area(let rect, let display) = target {
+                let area = PreviousArea(rect, on: display)
+                previousArea = area
+                onAreaCaptured?(area)
+            }
             deliver(target)
         case .reportFailure:
             Log.capture.error("Capture failed: the screen could not be frozen in time")
             endSummon()
             report(.captureFailed, nil, nil)
+        case .reportAreaGone:
+            report(.previousAreaGone, nil, nil)
         }
     }
 

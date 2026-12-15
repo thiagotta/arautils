@@ -14,10 +14,12 @@ extension LiveCheck {
         guard session?["CGSSessionScreenIsLocked"] as? Bool != true else { return report(false, "The screen is unlocked") }
         NSApp.setActivationPolicy(.accessory)
         if CommandLine.arguments.contains("session") { return await checkSession() }
+        if CommandLine.arguments.contains("precision") { return await checkPrecision() }
         await checkFreezing()
         await checkClearOverlay()
         await checkOpenMenu()
         await checkSession()
+        await checkPrecision()
         await checkCoveredWindow()
     }
 
@@ -116,6 +118,7 @@ extension LiveCheck {
         }
         func setMode(_ mode: CaptureMachine.Mode) { real.setMode(mode) }
         func highlight(_ highlight: CaptureHighlight?) { real.highlight(highlight) }
+        func magnify(_ focus: MagnifierFocus?) { real.magnify(focus) }
         func hide() { real.hide(); hiddenAt = ProcessInfo.processInfo.systemUptime }
     }
 
@@ -136,8 +139,7 @@ extension LiveCheck {
             store: CaptureStore(standard: folder)
         )
         controller.allowPointer = { PrivateSymbols.allowPointerInBackground() }
-        controller.onSpace = { coordinator.space() }
-        controller.onBack = { coordinator.back() }
+        controller.connect(to: coordinator)
         controller.onKeyboardLost = { coordinator.interrupt() }
         func wait(_ condition: () -> Bool) async -> Bool {
             for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
@@ -281,6 +283,141 @@ extension LiveCheck {
             (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.first?.hasPrefix("Screenshot ") == true && pasteboard.changeCount == changes,
             "Only saved, there is a file and the clipboard is as it was"
         )
+        _ = notices.dismiss()
+    }
+
+    /// The magnifier, selecting by keys, adjusting and the previous area, with keys handed to the
+    /// real overlay. The pointer is really moved and put back afterwards.
+    private static func checkPrecision() async {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        let pasteboard = NSPasteboard(name: .init("app.arautils.livecheck.precision"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        let controller = CaptureOverlayController(), notices = CaptureNoticeController()
+        let overlay = TimedOverlay(controller)
+        let screenReader = SystemScreen()
+        let coordinator = CaptureCoordinator(
+            screen: screenReader, overlay: overlay, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(pasteboard),
+            store: CaptureStore(standard: FileManager.default.temporaryDirectory)
+        )
+        controller.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        controller.connect(to: coordinator)
+        controller.onKeyboardLost = { coordinator.interrupt() }
+        coordinator.showsMagnifier = true
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+            return condition()
+        }
+        guard let display = ScreenFreezer.displays().first, let screen = NSScreen.screens.first else { return }
+        let pattern = patternWindow(on: screen)
+        defer { pattern.orderOut(nil) }
+        let pointerBefore = screenReader.pointer
+        defer { CGWarpMouseCursorPosition(pointerBefore); CGAssociateMouseAndMouseCursorPosition(1) }
+        await pause(0.3)
+        let origin = CGPoint(x: pattern.frame.minX + 20.1, y: screen.frame.maxY - pattern.frame.maxY + 30.1)
+        func arrow(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
+            // The function key characters AppKit gives these keys.
+            let character: [UInt16: Int] = [123: 0xF702, 124: 0xF703, 125: 0xF701, 126: 0xF700]
+            controller.type(keyCode: code, characters: String(UnicodeScalar(character[code] ?? 0x20) ?? " "), modifiers: modifiers.union(.function))
+        }
+        func choose() async -> Bool {
+            overlay.shownAt = 0
+            CGWarpMouseCursorPosition(origin)
+            CGAssociateMouseAndMouseCursorPosition(1)
+            await pause(0.1)
+            coordinator.trigger(.area)
+            return await wait { overlay.shownAt > 0 }
+        }
+
+        // The magnifier must not slow the overlay down: without and with it, in turns.
+        var without: [Double] = [], with: [Double] = []
+        for round in 0..<20 {
+            coordinator.showsMagnifier = round % 2 == 1
+            overlay.shownAt = 0
+            let start = now()
+            coordinator.trigger(.area)
+            guard await wait({ overlay.shownAt > 0 }) else { return report(false, "The frozen picture appears") }
+            if round % 2 == 1 { with.append((overlay.shownAt - start) * 1000) } else { without.append((overlay.shownAt - start) * 1000) }
+            await pause(0.05)
+            controller.type(keyCode: 53, characters: "\u{1B}")
+            await pause(0.15)
+        }
+        coordinator.showsMagnifier = true
+        print("  – without the magnifier \(without.map { String(Int($0)) }.joined(separator: ", ")) ms")
+        print("  – with it \(with.map { String(Int($0)) }.joined(separator: ", ")) ms")
+        let medianWith = with.sorted()[5], medianWithout = without.sorted()[5]
+        report(medianWith <= 150, "With the magnifier, the frozen picture appears within 150 ms (median)", medianWith / 1000)
+        report(medianWith - medianWithout <= 8, "The magnifier adds at most 8 ms to it", (medianWith - medianWithout) / 1000)
+
+        // Keys only: twenty pixels right, ten down, Return at each corner.
+        let frozenPicture = try? await ScreenFreezer().freeze([display]).first
+        guard await choose() else { return report(false, "The frozen picture appears") }
+        await pause(0.2)
+        var steps: [Double] = []
+        // Where macOS has the pointer; NSEvent's answer waits for the next event.
+        func realPointer() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
+        // macOS keeps the pointer on whole points, so a point's worth of presses moves it by one.
+        let start = realPointer()
+        for _ in 0..<Int(display.scale) { arrow(124) }
+        let moved = realPointer()
+        report(moved.x - start.x == 1 && moved.y == start.y, "→ moves the real pointer, a point every \(Int(display.scale)) presses")
+        print("  – pointer \(start) → \(moved)")
+        controller.type(keyCode: 36, characters: "\r")
+        for _ in 1..<20 {
+            let begin = now()
+            arrow(124)
+            steps.append((now() - begin) * 1000)
+        }
+        arrow(125, .shift)
+        await pause(0.1)
+        controller.type(keyCode: 36, characters: "\r")
+        report(steps.sorted()[steps.count / 2] <= 8, "An arrow key moves the pointer and the magnifier within 8 ms (median)", steps.sorted()[steps.count / 2] / 1000)
+        await coordinator.settle()
+        let copied = pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init)
+        // From the pixel after the start to nineteen further, and ten down: 20 × 11, corners included.
+        report(copied.map { $0.pixelsWide == 20 && $0.pixelsHigh == 11 } ?? false, "A selection by keys has both corner pixels and no more")
+        print("  – \(copied.map { "\($0.pixelsWide) × \($0.pixelsHigh) pixels" } ?? "nothing")")
+        // Cut from the frozen picture, where the magnifier never is.
+        // Cut from a picture taken without the overlay, where the area remembered says.
+        if let copied, let first = frozenPicture, let cgImage = copied.cgImage, let area = coordinator.previousArea {
+            let rect = area.rect.offsetBy(dx: display.frame.minX, dy: display.frame.minY)
+            let cut = first.image.cropping(to: SelectionGeometry.pixels(of: rect, on: display))
+            report(cut.flatMap(pixels) == pixels(of: cgImage), "The capture has the frozen pixels, and no magnifier")
+            print("  – area \(rect), \(cut.map { "\($0.width) × \($0.height)" } ?? "no cut")")
+        }
+
+        // Adjusting: release keeps it, ⌥→ widens it by a pixel, Return captures.
+        coordinator.adjustsBeforeCapturing = true
+        guard await choose() else { return report(false, "The frozen picture appears") }
+        await pause(0.2)
+        controller.type(keyCode: 36, characters: "\r")
+        for _ in 1...10 { arrow(124) }
+        arrow(125, .shift)
+        controller.type(keyCode: 36, characters: "\r")
+        await pause(0.1)
+        report(controller.isUp, "With adjusting on, the selection stays after Return")
+        let changes = pasteboard.changeCount
+        arrow(124, .option)
+        arrow(126)
+        await pause(0.1)
+        report(pasteboard.changeCount == changes && controller.isUp, "Keys adjust it without capturing")
+        controller.type(keyCode: 36, characters: "\r")
+        await coordinator.settle()
+        let adjusted = pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init)
+        report(adjusted.map { $0.pixelsWide == 12 && $0.pixelsHigh == 11 } ?? false, "⌥→ widened it by one pixel, then Return captured it")
+        print("  – \(adjusted.map { "\($0.pixelsWide) × \($0.pixelsHigh) pixels" } ?? "nothing")")
+        coordinator.adjustsBeforeCapturing = false
+
+        // The same area again, without an overlay.
+        let previousCount = pasteboard.changeCount
+        let begin = now()
+        coordinator.trigger(.previousArea)
+        report(!controller.isUp, "The previous area needs no overlay")
+        await coordinator.settle()
+        _ = await wait { pasteboard.changeCount != previousCount }
+        let again = pasteboard.data(forType: .png).flatMap(NSBitmapImageRep.init)
+        report(again.map { $0.pixelsWide == 12 && $0.pixelsHigh == 11 } ?? false, "The previous area is captured again", now() - begin)
+        report(now() - begin <= 0.3, "Within 300 ms", now() - begin)
         _ = notices.dismiss()
     }
 

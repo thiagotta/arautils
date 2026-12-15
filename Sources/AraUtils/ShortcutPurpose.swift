@@ -4,7 +4,7 @@ import SwitcherCore
 
 /// Everything in AraUtils that has a shortcut, whichever utility it belongs to.
 enum ShortcutPurpose: Hashable, CaseIterable {
-    case allWindows, activeApp, screen, captureArea, captureFullScreen
+    case allWindows, activeApp, screen, captureArea, captureFullScreen, capturePreviousArea
 
     init(_ scope: SwitcherScope) {
         self = switch scope {
@@ -18,6 +18,7 @@ enum ShortcutPurpose: Hashable, CaseIterable {
         self = switch kind {
         case .area: .captureArea
         case .fullScreen: .captureFullScreen
+        case .previousArea: .capturePreviousArea
         }
     }
 
@@ -32,6 +33,7 @@ enum ShortcutPurpose: Hashable, CaseIterable {
         case .allWindows, .activeApp, .screen: scope?.phrase ?? ""
         case .captureArea: "capturing an area"
         case .captureFullScreen: "capturing the full screen"
+        case .capturePreviousArea: "capturing the previous area"
         }
     }
 }

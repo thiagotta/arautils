@@ -37,6 +37,8 @@ public protocol ScreenReading: AnyObject, Sendable {
     func windows() async -> [ScreenWindow]?
     /// This window alone, as it is now; nil when it is gone or cannot be captured.
     func picture(ofWindow id: UInt32) async -> CapturedPicture?
+    /// Puts the pointer there, as a key moved it.
+    func movePointer(to point: CGPoint)
 }
 
 /// What covers the displays while the user chooses.
@@ -46,6 +48,8 @@ public protocol CaptureOverlayPresenting: AnyObject {
     func show(_ pictures: [FrozenDisplay])
     func setMode(_ mode: CaptureMachine.Mode)
     func highlight(_ highlight: CaptureHighlight?)
+    /// Nil takes the magnifier away.
+    func magnify(_ focus: MagnifierFocus?)
     func hide()
 }
 

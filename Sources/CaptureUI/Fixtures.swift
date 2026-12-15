@@ -15,21 +15,38 @@ public enum CaptureFixtures {
         .area(CGRect(x: x, y: y, width: width, height: height), display: 1)
     }
 
-    public static let highlights: [(name: String, highlight: CaptureHighlight?)] = [
-        ("choosing", nil), ("dragging", area(180, 120, 420, 260)), ("tiny", area(400, 250, 6, 5)),
-        ("corner-top-left", area(0, 0, 220, 140)), ("corner-top-right", area(700, 0, 200, 140)),
-        ("corner-bottom-left", area(0, 430, 40, 130)), ("corner-bottom-right", area(700, 430, 200, 130)),
-        ("everything", area(0, 0, 900, 560)),
-        ("window", .window(windows[0].frame, display: 1)), ("window-covered", .window(windows[1].frame, display: 1)),
+    private static func adjusting(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CaptureHighlight {
+        .adjusting(CGRect(x: x, y: y, width: width, height: height), display: 1)
+    }
+
+    /// The left end of the first line of text in the front window, where pixels change.
+    private static let lineEdge = CGPoint(x: 320.2, y: 178.3)
+
+    public static let highlights: [(name: String, highlight: CaptureHighlight?, magnifier: CGPoint?)] = [
+        ("choosing", nil, nil), ("dragging", area(180, 120, 420, 260), nil), ("tiny", area(400, 250, 6, 5), nil),
+        ("corner-top-left", area(0, 0, 220, 140), nil), ("corner-top-right", area(700, 0, 200, 140), nil),
+        ("corner-bottom-left", area(0, 430, 40, 130), nil), ("corner-bottom-right", area(700, 430, 200, 130), nil),
+        ("everything", area(0, 0, 900, 560), nil),
+        ("window", .window(windows[0].frame, display: 1), nil), ("window-covered", .window(windows[1].frame, display: 1), nil),
+        ("magnifier", nil, lineEdge), ("magnifier-corner", nil, CGPoint(x: 895, y: 556)),
+        ("magnifier-top-left", nil, CGPoint(x: 1, y: 1)),
+        ("magnifier-dragging", area(180, 120, 420, 260), CGPoint(x: 599.7, y: 379.7)),
+        ("magnifier-label", area(150, 100, 140, 70), CGPoint(x: 289.7, y: 169.7)),
+        ("adjusting", adjusting(180, 120, 420, 260), nil), ("adjusting-small", adjusting(400, 250, 30, 20), nil),
+        ("adjusting-edge", adjusting(0, 300, 300, 260), nil),
     ]
 
     /// The overlay as it looks on a screen that is light or dark.
-    public static func overlay(_ highlight: CaptureHighlight?, darkScreen: Bool, increasedContrast: Bool = false) -> CGImage? {
+    public static func overlay(
+        _ highlight: CaptureHighlight?, magnifier: CGPoint? = nil, darkScreen: Bool, increasedContrast: Bool = false, scale: CGFloat = 2
+    ) -> CGImage? {
+        let display = DisplaySnapshot(id: display.id, frame: display.frame, scale: scale)
         let view = OverlayView(display: display, edgeWidth: increasedContrast ? 2 : 1, ringWidth: increasedContrast ? 3 : 2)
-        guard let picture = screen(dark: darkScreen) else { return nil }
+        guard let picture = screen(dark: darkScreen, scale: scale) else { return nil }
         view.show(picture)
         view.highlight(highlight)
-        return draw(size: display.frame.size) { context in
+        view.magnify(magnifier.map { MagnifierFocus(point: $0, display: display.id) })
+        return draw(size: display.frame.size, scale: scale) { context in
             // Layers draw from the top, pictures of them from the bottom.
             context.translateBy(x: 0, y: display.frame.height)
             context.scaleBy(x: 1, y: -1)
@@ -46,8 +63,8 @@ public enum CaptureFixtures {
         return NoticeView(notice, preview: picture.map { CapturedPicture(image: $0, scale: 2) }, style: .opaque)
     }
 
-    static func screen(dark: Bool) -> CGImage? {
-        draw(size: display.frame.size) { context in
+    static func screen(dark: Bool, scale: CGFloat = 2) -> CGImage? {
+        draw(size: display.frame.size, scale: scale) { context in
             func fill(_ white: CGFloat, _ rect: CGRect) {
                 context.setFillColor(gray: white, alpha: 1)
                 context.fill(CGRect(x: rect.minX, y: display.frame.height - rect.maxY, width: rect.width, height: rect.height))
@@ -65,12 +82,12 @@ public enum CaptureFixtures {
         }
     }
 
-    private static func draw(size: CGSize, _ body: (CGContext) -> Void) -> CGImage? {
+    private static func draw(size: CGSize, scale: CGFloat = 2, _ body: (CGContext) -> Void) -> CGImage? {
         guard let context = CGContext(
-            data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
+            data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
-        context.scaleBy(x: 2, y: 2)
+        context.scaleBy(x: scale, y: scale)
         body(context)
         return context.makeImage()
     }

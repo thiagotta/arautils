@@ -41,7 +41,12 @@ public final class CaptureOverlayController: CaptureOverlayPresenting {
     public var onPointerDown: ((CGPoint, UInt32) -> Void)?
     public var onPointerMoved: ((CGPoint) -> Void)?
     public var onPointerUp: ((CGPoint) -> Void)?
+    public var onDoubleClick: ((CGPoint) -> Void)?
     public var onSpace: (() -> Void)?
+    public var onSpaceUp: (() -> Void)?
+    public var onArrow: ((ArrowKey) -> Void)?
+    public var onConfirm: (() -> Void)?
+    public var onModifiers: ((_ square: Bool, _ centred: Bool) -> Void)?
     public var onBack: (() -> Void)?
     /// Something else took the keyboard.
     public var onKeyboardLost: (() -> Void)?
@@ -63,7 +68,12 @@ public final class CaptureOverlayController: CaptureOverlayPresenting {
             view.onPointerDown = { [weak self] in self?.onPointerDown?($0, display.id) }
             view.onPointerMoved = { [weak self] in self?.onPointerMoved?($0) }
             view.onPointerUp = { [weak self] in self?.onPointerUp?($0) }
+            view.onDoubleClick = { [weak self] in self?.onDoubleClick?($0) }
             view.onSpace = { [weak self] in self?.onSpace?() }
+            view.onSpaceUp = { [weak self] in self?.onSpaceUp?() }
+            view.onArrow = { [weak self] in self?.onArrow?($0) }
+            view.onConfirm = { [weak self] in self?.onConfirm?() }
+            view.onModifiers = { [weak self] in self?.onModifiers?($0, $1) }
             view.onBack = { [weak self] in self?.onBack?() }
             panel.contentView = view
             panel.orderFrontRegardless()
@@ -83,7 +93,11 @@ public final class CaptureOverlayController: CaptureOverlayPresenting {
         panels.first.map { announce(OverlayView.instructions, from: $0.view) }
     }
 
-    public func setMode(_ mode: CaptureMachine.Mode) { panels.forEach { $0.view.mode = mode } }
+    public func setMode(_ mode: CaptureMachine.Mode) {
+        panels.forEach { $0.view.mode = mode }
+        if mode == .adjust, let view = panels.first?.view { announce(OverlayView.adjustingInstructions, from: view) }
+    }
+    public func magnify(_ focus: MagnifierFocus?) { panels.forEach { $0.view.magnify(focus) } }
     public func highlight(_ highlight: CaptureHighlight?) { panels.forEach { $0.view.highlight(highlight) } }
 
     public func hide() {
@@ -130,6 +144,23 @@ public final class CaptureOverlayController: CaptureOverlayPresenting {
             isARepeat: false, keyCode: keyCode
         ) else { return }
         NSApp.sendEvent(key)
+    }
+}
+
+extension CaptureOverlayController {
+    /// Passes everything the user does on the overlay to the coordinator. Losing the keyboard is
+    /// left to the owner.
+    public func connect(to coordinator: CaptureCoordinator) {
+        onPointerDown = { [weak coordinator] in coordinator?.pointerDown(at: $0, display: $1) }
+        onPointerMoved = { [weak coordinator] in coordinator?.pointerMoved(to: $0) }
+        onPointerUp = { [weak coordinator] in coordinator?.pointerUp(at: $0) }
+        onDoubleClick = { [weak coordinator] in coordinator?.doubleClick(at: $0) }
+        onSpace = { [weak coordinator] in coordinator?.space() }
+        onSpaceUp = { [weak coordinator] in coordinator?.spaceUp() }
+        onArrow = { [weak coordinator] in coordinator?.arrow($0) }
+        onConfirm = { [weak coordinator] in coordinator?.confirm() }
+        onModifiers = { [weak coordinator] in coordinator?.modifiers(square: $0, centred: $1) }
+        onBack = { [weak coordinator] in coordinator?.back() }
     }
 }
 

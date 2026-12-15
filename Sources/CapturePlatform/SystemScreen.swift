@@ -21,6 +21,12 @@ public final class SystemScreen: ScreenReading {
     public func windows() async -> [ScreenWindow]? { await WindowList.read() }
     public func picture(ofWindow id: UInt32) async -> CapturedPicture? { await WindowPicture.take(of: id) }
 
+    public func movePointer(to point: CGPoint) {
+        CGWarpMouseCursorPosition(point)
+        // Otherwise the mouse is ignored for a moment after the move.
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
+
     /// Waits until the menu a capture was started from has left the screen, which it does after its
     /// command has run.
     public func menuHasClosed() async {

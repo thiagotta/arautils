@@ -14,17 +14,21 @@ public enum CaptureDestination: String, CaseIterable, Sendable {
 /// Reads and writes plain property-list values. Whatever is missing or makes no sense becomes the
 /// default.
 public struct CaptureSettings: Equatable, Sendable {
-    /// ⌘⇧2 and ⌘⇧1.
+    /// ⌘⇧2 and ⌘⇧1; none for the previous area.
     public static let defaultShortcuts: [CaptureKind: KeyCombo] = [
         .area: KeyCombo(keyCode: 19, modifiers: [.command, .shift]),
         .fullScreen: KeyCombo(keyCode: 18, modifiers: [.command, .shift]),
     ]
 
-    /// Either can be missing; the menu offers both captures anyway.
+    /// Any can be missing; the menu offers every capture anyway.
     public private(set) var shortcuts = CaptureSettings.defaultShortcuts
     public var destination = CaptureDestination.copy
     /// The path of the folder the user chose, or nil for Screenshots in Pictures.
     public var folder: String?
+    public var showsMagnifier = true
+    public var adjustsBeforeCapturing = false
+    /// The area captured last; geometry only, never a picture.
+    public var previousArea: PreviousArea?
 
     public init() {}
 
@@ -37,6 +41,9 @@ public struct CaptureSettings: Equatable, Sendable {
         }
         static let destination = "capture.destination"
         static let folder = "capture.folder"
+        static let magnifier = "capture.magnifier"
+        static let adjusts = "capture.adjustsBeforeCapturing"
+        static let previousArea = "capture.previousArea"
     }
 
     public init(reading value: (String) -> Any?) {
@@ -54,11 +61,17 @@ public struct CaptureSettings: Equatable, Sendable {
         }
         destination = (value(Key.destination) as? String).flatMap(CaptureDestination.init) ?? destination
         folder = (value(Key.folder) as? String).flatMap { $0.hasPrefix("/") ? $0 : nil }
+        showsMagnifier = value(Key.magnifier) as? Bool ?? showsMagnifier
+        adjustsBeforeCapturing = value(Key.adjusts) as? Bool ?? adjustsBeforeCapturing
+        previousArea = (value(Key.previousArea) as? String).flatMap(PreviousArea.init(stored:))
     }
 
     public var stored: [String: Any] {
         // An empty path reads back as no folder of one's own.
-        var values: [String: Any] = [Key.destination: destination.rawValue, Key.folder: folder ?? ""]
+        var values: [String: Any] = [
+            Key.destination: destination.rawValue, Key.folder: folder ?? "", Key.magnifier: showsMagnifier,
+            Key.adjusts: adjustsBeforeCapturing, Key.previousArea: previousArea?.stored ?? "",
+        ]
         for kind in CaptureKind.allCases {
             let key = Key.shortcut(kind), shortcut = shortcuts[kind]
             values[key.keyCode] = shortcut.map { Int($0.keyCode) } ?? -1
