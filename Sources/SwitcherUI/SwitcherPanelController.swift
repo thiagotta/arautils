@@ -96,12 +96,15 @@ public final class SwitcherPanelController: SwitcherPresenting {
         // Set explicitly, because a clear window otherwise lets clicks through.
         shield.ignoresMouseEvents = false
         connectContent()
+        watchScreenPresence()
     }
 
     // MARK: SwitcherPresenting
 
     public func present(items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]?) {
         presentations += 1
+        isOpen = true
+        Log.switcher.notice("Showing \(items.count, privacy: .public) windows, \(thumbnails?.count ?? 0, privacy: .public) pictures ready")
         rebuildContentIfNeeded()
         pointerGate = PointerGate(origin: NSEvent.mouseLocation)
         screen = Self.targetScreen()
@@ -154,6 +157,7 @@ public final class SwitcherPanelController: SwitcherPresenting {
     }
 
     public func beginSearch(held: Modifiers, includesTabs: Bool) {
+        isOpen = true
         let visible = screen?.visibleFrame ?? panel.frame
         let top = min(panel.frame.maxY + content.searchFieldSpace, visible.maxY)
         // Down to the margin a panel full of windows leaves, too.
@@ -290,6 +294,7 @@ public final class SwitcherPanelController: SwitcherPresenting {
     }
 
     public func dismiss() {
+        isOpen = false
         guard panel.isVisible else {
             Log.switcher.notice("Closing, but the panel was not visible")
             return
@@ -322,6 +327,28 @@ public final class SwitcherPanelController: SwitcherPresenting {
             }
         }
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// Between showing and closing.
+    private var isOpen = false
+    private var presenceObserver: NSObjectProtocol?
+
+    /// Whenever the panel comes on screen or goes, whatever the reason, the log says so. If it
+    /// comes while closed, it is taken away.
+    private func watchScreenPresence() {
+        presenceObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.presenceChanged() }
+        }
+    }
+
+    private func presenceChanged() {
+        let isOnScreen = panel.occlusionState.contains(.visible)
+        Log.switcher.notice("Panel \(isOnScreen ? "on" : "off", privacy: .public) screen; open \(self.isOpen, privacy: .public), visible for AppKit \(self.panel.isVisible, privacy: .public)")
+        guard isOnScreen, !isOpen else { return }
+        Log.switcher.error("The switcher came on screen while closed; taking it away")
+        panel.orderOut(nil)
     }
 
     // MARK: Private

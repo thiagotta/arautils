@@ -1,4 +1,5 @@
 import AppKit
+import AraCore
 import AraDesign
 import SwitcherCore
 
@@ -473,6 +474,7 @@ public final class SwitcherContentView: NSView {
     ] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
 
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        Log.switcher.notice("Drag entered the panel")
         let files = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         dragBegan(files)
         return draggingUpdated(sender)
@@ -483,9 +485,19 @@ public final class SwitcherContentView: NSView {
         drag(to: sender.draggingLocation, allowed: sender.draggingSourceOperationMask)
     }
 
-    public override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragEnded() }
-    public override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
-    public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { drop(at: sender.draggingLocation) }
+    public override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        Log.switcher.notice("Drag left the panel")
+        dragEnded()
+    }
+    public override func draggingEnded(_ sender: any NSDraggingInfo) {
+        Log.switcher.notice("Drag ended over the panel")
+        dragEnded()
+    }
+    public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let isTaken = drop(at: sender.draggingLocation)
+        Log.switcher.notice("Drop on the panel, taken \(isTaken, privacy: .public)")
+        return isTaken
+    }
 
     func dragBegan(_ files: [URL]) {
         dragNumber += 1
