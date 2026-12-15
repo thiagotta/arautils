@@ -1,6 +1,6 @@
 # QA: window switcher polish
 
-**Verdict:** Pass with gaps — nothing is known to be broken, but dragging has never been seen with a real drag, and one live check failed once without an explanation (14).
+**Verdict:** Pass with gaps — two problems with dragging that the user found are fixed and seen fixed in a simulated drag; a third, the panel staying on screen (17), is not understood. One live check failed once without an explanation (14).
 Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live check was repeated after the fixes below, on the switcher's code of af9b604.
 
 ## Promises
@@ -11,8 +11,8 @@ Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live che
 | An app is found after its last window closes, also from the switcher | Live with the test app. Simulated: in the same session | Works; within one session not seen |
 | Choosing it opens its window | Live with the test app, 62–111 ms | Works |
 | A window with tabs is one tile: changed tab, minimised, hidden | Live with a test app with three tabs | Works, except once (14); Finder and Safari not seen |
-| Open the switcher during a drag, point, let go of ⌥, drop | Simulated: pointing selects | Not proven |
-| Escape closes the switcher and the drag goes on | None | Not proven |
+| Open the switcher during a drag, point, let go of ⌥, drop | User: switching works. Live, simulated drag: pointing selects, also over icons | Works, apart from 17 |
+| Escape closes the switcher and cancels the drag | Live, simulated drag of the test app: the drag ends, the panel goes | Works in the simulation; not yet tried by the user |
 | Drop a file on a tile to open it | Simulated | Not proven |
 | No new permission | Probed: the kind of a file is told by its name, the file is not touched | Not seen with files in protected folders |
 | VoiceOver reads badges and apps | Simulated | Not proven |
@@ -35,12 +35,15 @@ Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live che
 | 13 | Gap | Live check: "The app in front stays the active one" failed every time. | The check was wrong. While a panel has the keyboard, AppKit calls its app active inside that app, also for a bare panel without our code. For macOS the app in front stayed active and kept the menu bar. The check asks macOS now, and passes |
 | 14 | Minor, open | Live check: after changing tabs, the list was not just the new tab. Once, in the first of two full runs on the final code; the next step found the new tab, and minimising put it right. | Not explained. Not seen again in 12 calm changes, 25 quick bursts, 20 with constant scanning, 30 under heavy load and one more full run. The check now prints what was listed. Opening the switcher scans again, so a wrong tile should not last |
 
+| 15 | Major | User: after ⌥⇥ during a drag, Escape could not cancel the drag; the file had to be dropped somewhere. | With ⌥ held, Escape is the switcher's hot key and never reached the dragging app. That app now gets an Escape of its own, which cancels the drag even when it is not in front (seen live). Live check `drag` |
+| 16 | Major | Live check: over a tile's icon or picture, the switcher stopped following a drag, and a drop there did nothing. | Image views take part in drags by default. Nothing in the panel does now but the panel and the search field; test, and live check `drag` |
+| 17 | Major, open | User: twice, after a drag, the switcher stayed on screen with grey tiles until ⌥⇥ was pressed again. | Not reproduced in nine simulated drags, also with ⌥ held and when dropping. The grey tiles show that the session had ended. A quarter of a second after closing, AraUtils now asks the WindowServer, takes the panel away if it is still there, and logs an error |
 ## Missing
 A preview of the selected window and a trackpad gesture were on the roadmap for this change and were left out; see the proposal.
 
 ## For the user to check
-1. Drag a file from Downloads, hold ⌥, press ⇥ and point at the tiles. → No question from macOS.
-2. Point at a Mail or Finder window and let go of ⌥. → It comes forward, the file is still at the pointer. Again with Escape.
-3. Drop a picture on a tile of Preview, then on one of Calculator. → + and it opens; no + and nothing happens.
-4. With an unread message, open the switcher. → The Dock's number is on the first Mail tile only.
-5. Close the last window of Notes, open the switcher, press S, type "notes", Return. → Notes comes forward with a window.
+1. Drag a file from Downloads, hold ⌥, press ⇥, point at tiles, also at their icons. → The selection follows; no question from macOS.
+2. Press Escape with ⌥ still held. → The switcher goes and the drag is cancelled.
+3. Again, let go of ⌥ over a Finder or Mail window. → It comes forward, the file still at the pointer.
+4. Drop a picture on a tile of Preview, then on one of Calculator. → + and it opens; no + and nothing happens.
+5. If the switcher ever stays on screen again, note the time. → `log show --last 10m --predicate 'subsystem == "app.arautils"'` should have "still on screen".

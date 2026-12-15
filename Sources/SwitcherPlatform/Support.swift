@@ -205,7 +205,13 @@ public final class SwitcherKeyboard: SessionInput {
                 }
             }
         }
-        add(KeyCode.escape, repeats: false) { [weak self] in self?.onCancel?() }
+        add(KeyCode.escape, repeats: false) { [weak self] in
+            // With ⌥ held, Escape is the switcher's; during a drag it is also meant for the drag.
+            if DragCancellation.isButtonDown, let app = self?.watcher?.clickedApp, app != ProcessInfo.processInfo.processIdentifier {
+                DragCancellation.sendEscape(to: app)
+            }
+            self?.onCancel?()
+        }
         add(KeyCode.rightArrow) { [weak self] in self?.onMove?(.forward) }
         add(KeyCode.leftArrow) { [weak self] in self?.onMove?(.backward) }
         add(KeyCode.downArrow) { [weak self] in self?.onMoveRows?(1) }

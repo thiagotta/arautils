@@ -13,7 +13,7 @@ Someone switching windows sees where something is waiting, reaches every running
 | Showing, an app has a badge | Red capsule on the icon of that app's first tile | as before |
 | Badge changes while showing | Capsule appears, changes or goes; nothing moves | – |
 | Searching for an app without windows | Its tile after those of windows: icon in the middle, name | Return → as a click in the Dock: the app comes forward and usually opens a window |
-| Dragging, switcher opens | Tiles as usual; pointing selects, no window buttons | ⌥ up → window in front, the drag goes on · Escape → switcher goes, the drag goes on |
+| Dragging, switcher opens | Tiles as usual; pointing selects, no window buttons | ⌥ up → window in front, the drag goes on · Escape → switcher goes, and the drag is cancelled |
 | Dragging files over an app that opens them | Pointer with + | Drop → switcher goes, the files open there |
 | Over one that does not, or no file | Pointer without + | Drop → nothing happens, the switcher stays |
 

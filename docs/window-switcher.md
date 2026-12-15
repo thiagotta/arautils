@@ -41,7 +41,7 @@ Click a window to switch to it, use the buttons on its tile, or middle-click to 
 
 ## Dragging
 
-- **To another window:** start dragging, hold ⌥ and press ⇥, point at the window and let go of ⌥. The window comes forward and you can drop in it.
+- **To another window:** start dragging, hold ⌥ and press ⇥, point at the window and let go of ⌥. The window comes forward and you can drop in it. Escape closes the switcher and cancels the drag.
 - **To open files in an app:** drop them on one of its tiles, where the pointer has a +. Nothing is moved or copied. AraUtils goes by the ends of the names, such as `.png`; files without one cannot be dropped there.
 
 ## Settings

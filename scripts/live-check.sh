@@ -4,6 +4,7 @@
 # The running copy of AraUtils is left alone. `live-check.sh settings` checks AraUtils' own window
 # only; it opens for a few seconds, and pictures of it are left in .build/live-check.
 # `live-check.sh search` checks only the panel while searching.
+# `live-check.sh drag` drags a file of the test app over the panel; it moves the pointer for a few seconds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

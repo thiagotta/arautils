@@ -8,3 +8,4 @@
 - [x] 7. Live check: tabs, badges read, opening an app (repeated on the final code; see 13 and 14 in qa.md)
 - [x] 8. README, window-switcher.md, architecture, design system, journeys, roadmap
 - [x] 9. Screen review, QA
+- [x] 10. Fixes after use: Escape during a drag, icons in drags, the panel staying on screen; test and live check `drag`

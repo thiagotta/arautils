@@ -114,8 +114,11 @@ public final class SwitcherContentView: NSView {
         background.contentView.addSubview(searchField)
         background.contentView.addSubview(note)
 
-        // Anything, because pointing at a window selects it whatever is being dragged.
+        // Anything, because pointing at a window selects it whatever is being dragged. Image views
+        // take part in drags by default and would cut holes into the panel, so only the search
+        // field keeps its own, for dropping text into it.
         registerForDraggedTypes(Self.draggedTypes)
+        background.leaveDragsToSuperview(except: searchField.field)
 
         // `mouseMoved`, not `mouseEntered`: the latter fires for a pointer that is merely resting
         // where the panel appears.
@@ -292,6 +295,7 @@ public final class SwitcherContentView: NSView {
     private func resizeRows(to count: Int) {
         while rows.count < count {
             let row = spareRows.popLast() ?? TabRowView()
+            row.leaveDragsToSuperview()
             documentView.addSubview(row)
             rows.append(row)
         }
@@ -559,6 +563,7 @@ public final class SwitcherContentView: NSView {
     private func resizePool(to count: Int) {
         while tiles.count < count {
             let tile = pool.popLast() ?? TileView()
+            tile.leaveDragsToSuperview()
             documentView.addSubview(tile)
             tiles.append(tile)
         }
@@ -580,5 +585,15 @@ public final class SwitcherContentView: NSView {
         // The heading belongs to the first tab.
         let isFirstRow = selection == tiles.count && !sectionLabel.isHidden
         documentView.scrollToVisible(isFirstRow ? frames[selection].union(sectionLabel.frame) : frames[selection])
+    }
+}
+
+extension NSView {
+    /// This view and everything in it no longer takes part in drags, so that a drag over it reaches
+    /// the view that contains it.
+    func leaveDragsToSuperview(except kept: NSView? = nil) {
+        guard self !== kept else { return }
+        unregisterDraggedTypes()
+        subviews.forEach { $0.leaveDragsToSuperview(except: kept) }
     }
 }

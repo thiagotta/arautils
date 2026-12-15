@@ -36,6 +36,8 @@ public final class SwitcherPanelController: SwitcherPresenting {
     /// The edge that stays while the results change, or nil when not searching.
     private var searchTop: CGFloat?
     private var focusTokens: [(NotificationCenter, NSObjectProtocol)] = []
+    /// Counts the times the panel was shown.
+    private var presentations = 0
 
     /// The pointer deliberately moved onto the tile at this index.
     public var onPointerMoved: ((Int) -> Void)?
@@ -99,6 +101,7 @@ public final class SwitcherPanelController: SwitcherPresenting {
     // MARK: SwitcherPresenting
 
     public func present(items: [WindowSnapshot], selection: Int?, thumbnails: [WindowID: CGImage]?) {
+        presentations += 1
         rebuildContentIfNeeded()
         pointerGate = PointerGate(origin: NSEvent.mouseLocation)
         screen = Self.targetScreen()
@@ -132,6 +135,13 @@ public final class SwitcherPanelController: SwitcherPresenting {
 
     /// For live checks.
     public var hasKeyboard: Bool { panel.isKeyWindow }
+
+    /// For live checks: the panel's number with the WindowServer, and where a tile is on screen.
+    public var windowNumber: Int { panel.windowNumber }
+    public func screenPoint(ofTile index: Int) -> NSPoint? {
+        guard content.currentItems.indices.contains(index) else { return nil }
+        return panel.convertPoint(toScreen: content.center(ofTile: index))
+    }
 
     /// Hands the panel a key press as if it had been typed. For live checks.
     public func type(_ event: CGEvent) {
@@ -288,6 +298,25 @@ public final class SwitcherPanelController: SwitcherPresenting {
         removeShield()
         stopWatchingClicks()
         content.releaseThumbnails()
+        makeSureItIsGone()
+    }
+
+    /// Twice during a drag the panel stayed on screen after closing, and it was not found out
+    /// why. A moment later, ask the WindowServer; if the panel is still there, take it away again
+    /// and say so in the log.
+    private func makeSureItIsGone() {
+        let presentation = presentations, number = CGWindowID(panel.windowNumber)
+        let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.presentations == presentation, !self.panel.isVisible else { return }
+                let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, number) as? [[String: Any]]
+                guard info?.first?[kCGWindowIsOnscreen as String] as? Bool == true else { return }
+                Log.switcher.error("The switcher was still on screen after closing; taking it away again")
+                self.panel.orderFrontRegardless()
+                self.panel.orderOut(nil)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     // MARK: Private

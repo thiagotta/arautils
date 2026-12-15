@@ -132,6 +132,22 @@ import Testing
         }
     }
 
+    @Test func onlyThePanelAndTheSearchFieldTakePartInDrags() {
+        #expect(!NSImageView().registeredDraggedTypes.isEmpty, "what this is about")
+        let d = Dragging()
+        _ = d.view.beginSearch(includesTabs: true, maximumHeight: 800)
+        _ = d.view.show(WindowSearch.run("a", windows: SwitcherFixtures.windows(4), tabs: SwitcherFixtures.tabs), selection: 0)
+        var taking: [String] = []
+        func visit(_ view: NSView) {
+            if view === d.view.searchField.field { return }
+            if view !== d.view, !view.registeredDraggedTypes.isEmpty { taking.append("\(type(of: view))") }
+            view.subviews.forEach(visit)
+        }
+        visit(d.view)
+        #expect(taking.isEmpty)
+        #expect(!d.view.registeredDraggedTypes.isEmpty)
+    }
+
     @Test func pointingSelectsWhateverIsDragged() {
         let d = Dragging()
         d.view.dragBegan([])

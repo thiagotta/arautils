@@ -12,11 +12,15 @@ Where apps without windows are offered they SHALL follow the windows. Choosing o
 - **THEN** its tile goes and the others close up
 
 ### Requirement: Dragging through the switcher
-The switcher SHALL open and work while the user is dragging something. Pointing at a tile SHALL select it, and letting go of the modifier SHALL bring that window forward while the drag goes on.
+The switcher SHALL open and work while the user is dragging something. Pointing anywhere on a tile SHALL select it, and letting go of the modifier SHALL bring that window forward while the drag goes on. Escape SHALL close the switcher and cancel the drag, as it would without the switcher.
 
 #### Scenario: A file into another window
 - **WHEN** the user drags a file from the Finder, presses ⌥⇥, points at a Mail window and lets go of ⌥
 - **THEN** the Mail window is in front and the file can be dropped in it
+
+#### Scenario: Escape
+- **WHEN** the user drags a file from the Finder, presses ⌥⇥, and presses Escape with ⌥ still held
+- **THEN** the switcher closes and the drag is cancelled, although the Escape was the switcher's
 
 ### Requirement: Dropping files on a tile
 Files dropped on a tile SHALL be opened in its app, and the switcher SHALL close, if the app declares that it opens files with such names. Otherwise the pointer SHALL show that nothing would happen, and a drop SHALL change nothing. Nothing SHALL be moved or copied, and files SHALL NOT be looked into while they are over the switcher.

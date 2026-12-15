@@ -11,7 +11,7 @@ import ScreenCaptureKit
 @MainActor
 enum LiveCheck {
     static let flag = "--live-check"
-    private static let testApp = "app.arautils.TestWindows"
+    static let testApp = "app.arautils.TestWindows"
     private static var failures = 0
 
     static func run() -> Never {
@@ -25,7 +25,7 @@ enum LiveCheck {
         exit(1)
     }
 
-    private static func report(_ passed: Bool, _ name: String, _ seconds: Double? = nil) {
+    static func report(_ passed: Bool, _ name: String, _ seconds: Double? = nil) {
         if !passed { failures += 1 }
         let time = seconds.map { " (\(Int($0 * 1000)) ms)" } ?? ""
         print("  \(passed ? "✓" : "✗") \(name)\(time)")
@@ -43,6 +43,7 @@ enum LiveCheck {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         guard session?["CGSSessionScreenIsLocked"] as? Bool != true else { return report(false, "The screen is unlocked") }
         if CommandLine.arguments.contains(settingsOnly) { return await checkSettingsWindow() }
+        if CommandLine.arguments.contains(dragOnly) { return await checkDragging() }
         if CommandLine.arguments.contains(searchOnly) { return await checkSearchPanel() }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: testApp).first else {
             return report(false, "The test app is running")

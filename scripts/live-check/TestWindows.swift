@@ -30,6 +30,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         tabs[0].tabGroup?.selectedWindow = tabs[0]
         listen("nextTab") { $0.tabs[0].tabGroup?.selectedWindow = $0.tabs[1] }
         listen("badge") { _ in NSApp.dockTile.badgeLabel = "7" }
+        listen("dragWindow") { $0.openDragWindow() }
         listen("closeAll") { delegate in (delegate.windows + delegate.tabs).forEach { $0.close() } }
         if let path = CommandLine.arguments.dropFirst().first {
             try? "\(ProcessInfo.processInfo.processIdentifier)".write(toFile: path, atomically: true, encoding: .utf8)
@@ -59,6 +60,50 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { .terminateNow }
+}
+
+extension Delegate {
+    /// A window on top to drag a file from, for `live-check.sh drag`.
+    func openDragWindow() {
+        let window = NSWindow(contentRect: NSRect(x: 420, y: 420, width: 240, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Drag source"
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.contentView = DragSource()
+        window.orderFrontRegardless()
+        // Where a drag starts is the app in front, as the Finder would be.
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Starts dragging a file of its own and says how the drag ended.
+final class DragSource: NSView, NSDraggingSource {
+    private var isDragging = false
+    private let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("AraUtils live check.txt")
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !isDragging else { return }
+        isDragging = true
+        try? "Nothing to see.".write(to: file, atomically: true, encoding: .utf8)
+        let item = NSDraggingItem(pasteboardWriter: file as NSURL)
+        item.setDraggingFrame(NSRect(x: 20, y: 20, width: 64, height: 64), contents: NSImage(named: NSImage.multipleDocumentsName))
+        beginDraggingSession(with: [item], event: event, source: self)
+        tell("dragBegan")
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        isDragging = false
+        tell("dragEnded")
+    }
+
+    private func tell(_ name: String) {
+        DistributedNotificationCenter.default().postNotificationName(.init("app.arautils.TestWindows." + name), object: nil, userInfo: nil, deliverImmediately: true)
+    }
 }
 
 let delegate = Delegate()
