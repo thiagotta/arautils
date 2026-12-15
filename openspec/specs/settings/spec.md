@@ -133,11 +133,15 @@ The Search page SHALL have a switch for finding browser tabs, on at first. While
 - **THEN** its row says so and offers to open System Settings
 
 ### Requirement: Capture settings
-The settings SHALL have a page for capturing under Screenshots, with the shortcuts for an area and for the full screen, what happens to captures, and the folder while they are saved. At first the shortcuts are ⌘⇧2 and ⌘⇧1 and captures are copied.
+The settings SHALL have two pages under Screenshots: Shortcuts, with those for an area, for the full screen and for the previous area; and Capture, with a "Selecting" group for the magnifier and adjusting before capturing, what happens to captures, and the folder while they are saved. Each SHALL fit without scrolling. At first the shortcuts are ⌘⇧2 and ⌘⇧1 and none for the previous area, the magnifier is on, adjusting is off, and captures are copied.
 
 #### Scenario: Saving switched on
 - **WHEN** the user chooses "Copied and saved"
 - **THEN** the folder appears with a button to choose another, and the next capture is copied and saved
+
+#### Scenario: Adjusting switched on
+- **WHEN** the user switches on "Adjust before capturing"
+- **THEN** the next selection stays after release until Return
 
 #### Scenario: Screen Recording missing
 - **WHEN** Screen Recording is not allowed and the page is open
