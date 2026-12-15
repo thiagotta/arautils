@@ -67,7 +67,7 @@ When macOS uses the chosen shortcut, or a key needed inside the switcher with th
 - **THEN** AraUtils shows the settings window with a warning the next time it starts
 
 ### Requirement: Which windows are listed
-The user SHALL be able to leave out minimised windows, windows of hidden apps, and windows on other desktops including full-screen ones. The choice SHALL apply when the switcher opens; a window minimised or hidden from the open switcher SHALL keep its place.
+The user SHALL be able to leave out minimised windows, windows of hidden apps, and windows on other desktops including full-screen ones, and to add apps without windows, which are left out at first. The choice SHALL apply when the switcher opens; a window minimised or hidden from the open switcher SHALL keep its place.
 
 #### Scenario: Without minimised windows
 - **WHEN** minimised windows are switched off and the switcher opens
@@ -76,6 +76,10 @@ The user SHALL be able to leave out minimised windows, windows of hidden apps, a
 #### Scenario: Minimising from the switcher
 - **WHEN** minimised windows are switched off and the user minimises a window from the open switcher
 - **THEN** its tile stays until the switcher closes
+
+#### Scenario: With apps without windows
+- **WHEN** the user switches on "Apps without windows" and opens the switcher
+- **THEN** they are at the end of the list
 
 ### Requirement: Size and delay
 The user SHALL be able to choose small, medium or large windows in the switcher, which still shrink to fit the screen, and a delay of 0, 0.1, 0.2 or 0.3 seconds before they appear.

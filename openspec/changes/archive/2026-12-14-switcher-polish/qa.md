@@ -1,6 +1,6 @@
 # QA: window switcher polish
 
-**Verdict:** Pass with gaps — the problems with Escape during a drag that the user found are fixed and seen fixed through the running app; the panel staying on screen (17) is not understood, and is now logged. One live check failed once without an explanation (14).
+**Verdict:** Pass with gaps — the problems with Escape during a drag that the user found are fixed, seen fixed through the running app and confirmed by the user; the panel staying on screen (17, now Minor) is not understood, is logged, and is taken away if it comes back while closed. One live check failed once without an explanation (14).
 Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live check was repeated after the fixes below, on the switcher's code of af9b604.
 
 ## Promises
@@ -38,7 +38,7 @@ Build: working tree on 01a8302, 2026-12-14. Reviewed independently. The live che
 
 | 15 | Major | User: after ⌥⇥ during a drag, Escape could not cancel the drag; the file had to be dropped somewhere. | With ⌥ held, Escape is the switcher's hot key and never reached the dragging app. That app now gets an Escape of its own, which cancels the drag even when it is not in front (seen live). Live check `drag` |
 | 16 | Major | Live check: over a tile's icon or picture, the switcher stopped following a drag, and a drop there did nothing. | Image views take part in drags by default. Nothing in the panel does now but the panel and the search field; test, and live check `drag` |
-| 17 | Major, open | User: three times, after a drag, the switcher stayed on screen with grey tiles until ⌥⇥ was pressed again, once right after Escape. Not seen again in the user's tries with the new logging. | Not reproduced in fourteen simulated drags, five of them through the running app. The check after closing did not log, so either the session never ended or AppKit still had the panel. Sessions now log how they begin and end, both views of ⌥, each time the panel is shown, each time it comes on or goes off screen, and drags over it. If it comes on screen while closed, it is logged as an error and taken away |
+| 17 | Minor, open | User: three times, after a drag, the switcher stayed on screen with grey tiles until ⌥⇥ was pressed again, once right after Escape. Not seen again in the user's tries with the new logging. | Not reproduced in fourteen simulated drags, five of them through the running app. The check after closing did not log, so either the session never ended or AppKit still had the panel. Sessions now log how they begin and end, both views of ⌥, each time the panel is shown, each time it comes on or goes off screen, and drags over it. If it comes on screen while closed, it is logged as an error and taken away. Lowered to Minor with the user when archiving: that case can no longer stay, and the cause is still unknown |
 | 18 | Major | User: after letting go of ⌥ over another app during a drag, Escape did not cancel the drag. | Until the button goes up, Escape is AraUtils' and cancels the drag, bringing back its window. Live check `drag real handover` |
 | 19 | Major | Live check: after the hand-over, Escape went to the app just brought forward, not to the one dragging. | Bringing a window forward looks like a click to the event tap; the drag's app is noted when the session begins |
 ## Missing

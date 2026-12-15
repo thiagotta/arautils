@@ -68,3 +68,10 @@ An app that does not answer SHALL NOT delay the switcher or the next switch.
 #### Scenario: Hung app
 - **WHEN** the user presses W on a window of a hung app, then moves to another window and releases
 - **THEN** the switch happens without waiting
+
+### Requirement: Actions on an app without windows
+Hide and quit SHALL work on the tile of an app without windows as on any other. Close, minimise and full screen SHALL be refused audibly and change nothing.
+
+#### Scenario: Close
+- **WHEN** an app without windows is selected and the user presses W
+- **THEN** a beep is heard and the tile stays
