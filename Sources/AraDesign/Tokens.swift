@@ -77,8 +77,10 @@ public enum Tokens {
     public enum Motion {
         /// Delay before the switcher appears, measured from the key press.
         public static let showDelay: TimeInterval = 0.1
-        /// How long a confirmation stays.
-        public static let confirmation: TimeInterval = 2
+        /// How long the picture of a capture stays in the corner.
+        public static let thumbnail: TimeInterval = 5
+        /// How long it stays after the pointer left it.
+        public static let afterHover: TimeInterval = 2
         /// How long a problem stays, which takes longer to read.
         public static let problem: TimeInterval = 5
     }

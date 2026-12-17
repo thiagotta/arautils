@@ -20,6 +20,8 @@ public final class HotkeyCenter {
     private static let signature: OSType = 0x4152_4155 // "ARAU"
     private var handlers: [UInt32: Handler] = [:]
     private var references: [UInt32: EventHotKeyRef] = [:]
+    private var combos: [UInt32: KeyCombo] = [:]
+    private var dragTap: DragKeyTap?
     private var nextID: UInt32 = 1
     private var eventHandler: EventHandlerRef?
 
@@ -42,11 +44,15 @@ public final class HotkeyCenter {
         }
         references[id] = reference
         handlers[id] = handler
+        combos[id] = combo
+        dragTap?.combos = combos
         return Registration(id: id)
     }
 
     public func unregister(_ registration: Registration) {
         handlers.removeValue(forKey: registration.id)
+        combos.removeValue(forKey: registration.id)
+        dragTap?.combos = combos
         if let reference = references.removeValue(forKey: registration.id) {
             UnregisterEventHotKey(reference)
         }
@@ -56,6 +62,24 @@ public final class HotkeyCenter {
         for reference in references.values { UnregisterEventHotKey(reference) }
         references.removeAll()
         handlers.removeAll()
+        combos.removeAll()
+        dragTap?.combos = [:]
+    }
+
+    /// While AraUtils itself is the source of a drag, AppKit's drag loop takes its hot key events
+    /// and they are lost. Between these two calls an event tap catches the registered shortcuts
+    /// first. Needs Accessibility; without it nothing changes.
+    public func beginOwnDrag() {
+        guard dragTap == nil else { return }
+        let tap = DragKeyTap { id, time in MainActor.assumeIsolated { HotkeyCenter.shared.dispatch(id: id, at: time) } }
+        tap.combos = combos
+        guard tap.start() else { return }
+        dragTap = tap
+    }
+
+    public func endOwnDrag() {
+        dragTap?.stop()
+        dragTap = nil
     }
 
     fileprivate func dispatch(id: UInt32, at time: TimeInterval) {
@@ -92,4 +116,81 @@ private func hotkeyEventHandler(
     let id = hotKeyID.id
     MainActor.assumeIsolated { HotkeyCenter.shared.dispatch(id: id, at: now) }
     return noErr
+}
+
+/// An active tap on a thread of its own that takes the registered shortcuts while AraUtils drags.
+/// Only those keys are taken; everything else passes unchanged.
+private final class DragKeyTap: @unchecked Sendable {
+    private let lock = NSLock()
+    private var registered: [UInt32: KeyCombo] = [:]
+    private var tap: CFMachPort?
+    private var runLoop: CFRunLoop?
+    private let deliver: @Sendable (UInt32, TimeInterval) -> Void
+
+    init(deliver: @escaping @Sendable (UInt32, TimeInterval) -> Void) { self.deliver = deliver }
+
+    var combos: [UInt32: KeyCombo] {
+        get { lock.withLock { registered } }
+        set { lock.withLock { registered = newValue } }
+    }
+
+    func start() -> Bool {
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        guard let port = CGEvent.tapCreate(
+            tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
+            callback: dragKeyTapCallback, userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            Log.input.error("Could not create the key tap for a drag")
+            return false
+        }
+        lock.withLock { tap = port }
+        nonisolated(unsafe) let unsafePort = port
+        let thread = Thread { [self] in
+            guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, unsafePort, 0), let current = CFRunLoopGetCurrent() else { return }
+            CFRunLoopAddSource(current, source, .commonModes)
+            lock.withLock { runLoop = current }
+            CFRunLoopRun()
+        }
+        thread.name = "app.arautils.drag-key-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        return true
+    }
+
+    func stop() {
+        lock.withLock {
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: false)
+                CFMachPortInvalidate(tap)
+            }
+            if let runLoop { CFRunLoopStop(runLoop) }
+            tap = nil
+            runLoop = nil
+        }
+    }
+
+    /// Returns whether the event was a registered shortcut, which is then delivered and taken.
+    fileprivate func handle(_ event: CGEvent) -> Bool {
+        let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
+        let modifiers = Modifiers(event.flags)
+        guard let id = combos.first(where: { $0.value.keyCode == keyCode && $0.value.modifiers == modifiers })?.key else { return false }
+        let time = ProcessInfo.processInfo.systemUptime
+        let deliver = self.deliver
+        DispatchQueue.main.async { deliver(id, time) }
+        return true
+    }
+
+    fileprivate func reenable() { lock.withLock { tap.map { CGEvent.tapEnable(tap: $0, enable: true) } } }
+}
+
+private func dragKeyTapCallback(
+    _ proxy: CGEventTapProxy, _ type: CGEventType, _ event: CGEvent, _ userInfo: UnsafeMutableRawPointer?
+) -> Unmanaged<CGEvent>? {
+    guard let userInfo else { return Unmanaged.passUnretained(event) }
+    let tap = Unmanaged<DragKeyTap>.fromOpaque(userInfo).takeUnretainedValue()
+    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        tap.reenable()
+        return Unmanaged.passUnretained(event)
+    }
+    return tap.handle(event) ? nil : Unmanaged.passUnretained(event)
 }

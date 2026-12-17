@@ -51,9 +51,23 @@ At first captures are only **copied**: paste them anywhere, at the size you saw 
 
 Saved captures are PNG files named like `Screenshot 2026-12-14 at 14.41.37.png`, in Screenshots inside your Pictures folder unless you choose another. Nothing is ever replaced: a second capture in the same second ends in "(2)". If saving fails, for example because the folder's disk is not connected, the capture is copied instead and the corner says so.
 
-After each capture a small picture appears in the lower right corner for two seconds, saying where it went. It takes no clicks.
+After each capture a small picture appears in the lower right corner for five seconds, saying where it went. It stays while the pointer is on it, and goes two seconds after the pointer leaves.
 
-Captures stay on your Mac. AraUtils keeps no copy beyond the clipboard and the folder you chose.
+With the pointer on it, buttons replace its line:
+
+| Button | When | Does |
+|---|---|---|
+| Copy | the capture was only saved | puts it on the clipboard |
+| Save | it has no file yet | saves it as a capture would be, in the chosen folder |
+| Show in Finder | it has a file | shows the file selected (its folder, if the file was moved) |
+| Delete | always | moves its file to the Trash, and empties the clipboard if it still holds this capture and nothing copied since |
+| Close | always | takes the picture away |
+
+Drag the picture into any app or folder to put the capture there: it arrives as a PNG file named like a saved capture, or as a picture where an app takes only pictures. A capture that was not saved is written only where you drop it. Escape while dragging cancels.
+
+The picture never takes the keyboard, and the app you were in stays active; clicking a button does not change that. A capture's picture goes at once when you start the next one. Problems show without a picture and take no clicks.
+
+Captures stay on your Mac. AraUtils keeps no copy beyond the clipboard and the folder you chose; the one behind the picture in the corner is held in memory only while the picture is there.
 
 ## Shortcuts
 

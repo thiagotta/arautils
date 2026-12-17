@@ -3,6 +3,7 @@ import CaptureCore
 import CapturePlatform
 import CaptureUI
 import AraDesign
+import AraCore
 import AraPlatform
 @preconcurrency import ScreenCaptureKit
 
@@ -15,11 +16,13 @@ extension LiveCheck {
         NSApp.setActivationPolicy(.accessory)
         if CommandLine.arguments.contains("session") { return await checkSession() }
         if CommandLine.arguments.contains("precision") { return await checkPrecision() }
+        if CommandLine.arguments.contains("thumbnail") { return await checkThumbnail() }
         await checkFreezing()
         await checkClearOverlay()
         await checkOpenMenu()
         await checkSession()
         await checkPrecision()
+        await checkThumbnail()
         await checkCoveredWindow()
     }
 
@@ -250,7 +253,7 @@ extension LiveCheck {
             await pause(0.2)
             let with = await look(rect)
             for round in 1...5 {
-                if notices.frame == nil { notices.show(.copied, preview: nil, on: display) }
+                if notices.frame == nil { notices.show(.copied, preview: nil, on: display, thumbnail: nil) }
                 await pause(0.1)
                 let start = now()
                 coordinator.trigger(.fullScreen)
@@ -419,6 +422,226 @@ extension LiveCheck {
         report(again.map { $0.pixelsWide == 12 && $0.pixelsHigh == 11 } ?? false, "The previous area is captured again", now() - begin)
         report(now() - begin <= 0.3, "Within 300 ms", now() - begin)
         _ = notices.dismiss()
+    }
+
+    /// The picture in the corner with the real pointer: hover, Save, Delete, and dragging onto a
+    /// window of its own. Moves the pointer and puts it back. Delete puts one small file in the Trash.
+    private static func checkThumbnail() async {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        func front() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        let pasteboard = NSPasteboard(name: .init("app.arautils.livecheck.thumbnail"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arautils-thumbnail-\(UUID().uuidString)")
+        let dropped = FileManager.default.temporaryDirectory.appendingPathComponent("arautils-dropped-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dropped, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: dropped)
+        }
+        let controller = CaptureOverlayController(), notices = CaptureNoticeController()
+        let coordinator = CaptureCoordinator(
+            screen: SystemScreen(), overlay: controller, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(pasteboard),
+            store: CaptureStore(standard: folder)
+        )
+        controller.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        controller.connect(to: coordinator)
+        notices.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        notices.connect(to: coordinator)
+        var dragLog: [String] = []
+        let began = now()
+        notices.onDragging = {
+            dragLog.append("\($0 ? "began" : "ended") at \(Int((now() - began) * 1000))")
+            $0 ? HotkeyCenter.shared.beginOwnDrag() : HotkeyCenter.shared.endOwnDrag()
+        }
+        let previousDropped = notices.onDropped, previousGone = notices.onGone
+        notices.onDropped = { dragLog.append("dropped at \(Int((now() - began) * 1000))"); previousDropped?() }
+        notices.onGone = { dragLog.append("gone at \(Int((now() - began) * 1000))"); previousGone?() }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+            return condition()
+        }
+        guard let display = ScreenFreezer.displays().first, let screen = NSScreen.screens.first else { return }
+        let height = screen.frame.height
+        func global(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x, y: height - point.y) }
+        let events = CGEventSource(stateID: .hidSystemState)
+        func post(_ type: CGEventType, at point: CGPoint) {
+            CGEvent(mouseEventSource: events, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        func click(_ action: ThumbnailAction) async -> Bool {
+            guard let frame = notices.frame(of: action) else { return false }
+            let point = global(NSPoint(x: frame.midX, y: frame.midY))
+            post(.mouseMoved, at: point)
+            await pause(0.1)
+            post(.leftMouseDown, at: point)
+            post(.leftMouseUp, at: point)
+            return true
+        }
+        let pointerBefore = CGEvent(source: nil)?.location ?? .zero
+        defer { CGWarpMouseCursorPosition(pointerBefore); CGAssociateMouseAndMouseCursorPosition(1) }
+        // Away from the corner to begin with.
+        CGWarpMouseCursorPosition(CGPoint(x: screen.frame.midX, y: height / 2))
+        func capture() async -> Bool {
+            coordinator.trigger(.area)
+            _ = await wait { controller.isUp }
+            await pause(0.3)
+            let origin = CGPoint(x: display.frame.midX, y: display.frame.midY)
+            coordinator.pointerDown(at: origin, display: display.id)
+            coordinator.pointerMoved(to: CGPoint(x: origin.x + 40, y: origin.y + 30))
+            coordinator.pointerUp(at: CGPoint(x: origin.x + 40, y: origin.y + 30))
+            await coordinator.settle()
+            return await wait { notices.frame != nil }
+        }
+        func files(_ url: URL) -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? [] }
+
+        guard await capture(), let frame = notices.frame else { return report(false, "The picture of a capture appears in the corner") }
+        report(!notices.showsButtons && notices.isWaiting, "At first it shows its line and waits to go")
+        let posted = now()
+        post(.mouseMoved, at: global(NSPoint(x: frame.midX, y: frame.midY)))
+        let hovered = await wait { notices.showsButtons }
+        report(hovered && now() - posted <= 0.016 * 2, "The pointer on it shows the buttons within a frame or two", now() - posted)
+        report(!notices.isWaiting && notices.frame == frame, "It stops waiting, and keeps its size and place")
+        var left: Double?
+        for _ in 0..<Int((Tokens.Motion.thumbnail + 0.5) * 20) where left == nil {
+            await pause(0.05)
+            if !notices.showsButtons { left = now() - posted }
+        }
+        if let left {
+            let pointer = NSEvent.mouseLocation
+            let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter {
+                (($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) })?.contains(global(pointer)) == true
+            }.prefix(3).map { "\($0[kCGWindowOwnerName as String] ?? "?") layer \($0[kCGWindowLayer as String] ?? "?")" }
+            print("  – the buttons went after \(Int(left * 1000)) ms; pointer \(pointer), panel \(frame), on top: \(windows)")
+        }
+        report(notices.frame != nil && left == nil, "It stays while the pointer is on it")
+
+        var activations: [String] = []
+        let watchers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didDeactivateApplicationNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { activations.append(name.rawValue) }
+            }
+        }
+        defer { watchers.forEach(NSWorkspace.shared.notificationCenter.removeObserver) }
+        let before = front()
+        guard await click(.save) else { return report(false, "Save is offered for a capture that was only copied") }
+        let clicked = now()
+        let saved = await wait { files(folder).count == 1 }
+        report(saved && now() - clicked <= 0.1, "Save writes the file within 100 ms", now() - clicked)
+        await pause(0.2)
+        report(front() == before && activations.isEmpty, "The app in front stays active")
+        report(notices.frame(of: .showInFinder) != nil && notices.frame(of: .save) == nil, "Show in Finder takes the place of Save")
+        let name = files(folder).first ?? ""
+        _ = await click(.delete)
+        await coordinator.settle()
+        report(await wait { files(folder).isEmpty } && notices.frame == nil, "Delete moves the file to the Trash and the picture goes")
+        report(pasteboard.data(forType: .png) == nil, "Delete empties the clipboard that still held it")
+
+        // A window of its own that takes files, in the middle of the screen.
+        let target = DropPanel(NSRect(x: screen.frame.midX - 150, y: screen.frame.midY - 100, width: 300, height: 200), into: dropped)
+        defer { target.orderOut(nil) }
+        target.orderFrontRegardless()
+        CGWarpMouseCursorPosition(CGPoint(x: screen.frame.midX, y: height / 2 + 150))
+        guard await capture(), let picture = notices.frame(of: nil) else { return report(false, "A second capture appears in the corner") }
+        let start = global(NSPoint(x: picture.midX, y: picture.midY))
+        func drag(to end: CGPoint) async {
+            post(.mouseMoved, at: start)
+            await pause(0.15)
+            post(.leftMouseDown, at: start)
+            for step in 1...20 {
+                let t = CGFloat(step) / 20
+                post(.leftMouseDragged, at: CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t))
+                await pause(0.02)
+            }
+            await pause(0.2)
+        }
+        // Drags that should end in nothing are let go over this window of its own, which takes
+        // nothing: never over another app's window, which might take the picture.
+        let aside = CGPoint(x: start.x - 60, y: start.y - 60)
+        let shield = NSPanel(
+            contentRect: NSRect(x: aside.x - 100, y: height - aside.y - 100, width: 200, height: 200),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        )
+        shield.level = .floating
+        shield.isReleasedWhenClosed = false
+        shield.backgroundColor = .systemGray
+        shield.orderFrontRegardless()
+        defer { shield.orderOut(nil) }
+        await pause(0.2)
+
+        // A shortcut of this process pressed during its own drag, as the switcher's ⌥⇥ would be.
+        var fired: [Double] = []
+        let combo = KeyCombo(keyCode: 105, modifiers: [.control, .option, .command])
+        let hotkey = HotkeyCenter.shared.register(combo) { _ in fired.append(now()) }
+        await drag(to: aside)
+        let pressed = now()
+        for down in [true, false] {
+            let key = CGEvent(keyboardEventSource: events, virtualKey: 105, keyDown: down)
+            key?.flags = [.maskControl, .maskAlternate, .maskCommand]
+            key?.post(tap: .cghidEventTap)
+        }
+        await pause(0.5)
+        let duringDrag = fired.first.map { $0 - pressed }
+        CGEvent(keyboardEventSource: events, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: events, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
+        await pause(0.2)
+        post(.leftMouseUp, at: aside)
+        await pause(0.5)
+        hotkey.map(HotkeyCenter.shared.unregister)
+        print("  – shortcut pressed during the corner's drag: \(hotkey == nil ? "not registered" : duringDrag.map { "heard after \(Int($0 * 1000)) ms" } ?? (fired.isEmpty ? "never heard" : "heard only after the drag, \(Int((fired[0] - pressed) * 1000)) ms"))")
+        report(duringDrag != nil, "A shortcut works during a drag from the corner, as the switcher needs")
+
+        // Cancelled: Escape, and let go where it began.
+        await drag(to: aside)
+        CGEvent(keyboardEventSource: events, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: events, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
+        await pause(0.2)
+        post(.leftMouseUp, at: aside)
+        await pause(0.5)
+        print("  – drags: \(dragLog.joined(separator: ", ")); now \(Int((now() - began) * 1000))")
+        print("  – after cancelling: picture \(notices.frame != nil ? "there" : "gone"), dropped \(files(dropped)), folder \(files(folder))")
+        report(notices.frame != nil && files(dropped).isEmpty && files(folder).isEmpty, "A cancelled drag writes nothing and the picture stays")
+
+        let end = global(NSPoint(x: target.frame.midX, y: target.frame.midY))
+        await drag(to: end)
+        let released = now()
+        post(.leftMouseUp, at: end)
+        let arrived = await wait { files(dropped).count == 1 }
+        print("  – dropped: \(files(dropped)), in the folder: \(files(folder)), it was saved as \(name)")
+        report(arrived && files(dropped).first?.hasPrefix("Screenshot ") == true, "Dropped, it arrives as a file named like a capture", now() - released)
+        report(files(folder).isEmpty, "Nothing is written anywhere else")
+        report(await wait { notices.frame == nil }, "After the drop the picture goes")
+    }
+
+    /// Takes promised files and writes them into a folder.
+    private final class DropPanel: NSPanel {
+        init(_ frame: NSRect, into folder: URL) {
+            super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            level = .floating
+            isReleasedWhenClosed = false
+            contentView = DropView(folder: folder)
+        }
+    }
+
+    private final class DropView: NSView {
+        let folder: URL
+        let queue = OperationQueue()
+        init(folder: URL) {
+            self.folder = folder
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.backgroundColor = NSColor.systemTeal.cgColor
+            registerForDraggedTypes(NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) } + [.fileURL, .png])
+        }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            let receivers = sender.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
+            for receiver in receivers {
+                receiver.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: queue) { @Sendable _, _ in }
+            }
+            return !receivers.isEmpty
+        }
     }
 
     /// A small picture around the pointer, with the pointer in it, for a person to look at.

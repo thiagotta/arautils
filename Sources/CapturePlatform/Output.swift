@@ -50,9 +50,15 @@ public final class Clipboard: ClipboardWriting {
 
     public init(_ pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
 
-    public func write(png: Data) -> Bool {
+    public func write(png: Data) -> Int? {
         pasteboard.clearContents()
-        return pasteboard.setData(png, forType: .png)
+        return pasteboard.setData(png, forType: .png) ? pasteboard.changeCount : nil
+    }
+
+    public func clear(ifUnchangedSince change: Int) -> Bool {
+        guard pasteboard.changeCount == change else { return false }
+        pasteboard.clearContents()
+        return true
     }
 }
 
@@ -74,20 +80,39 @@ public actor CaptureStore: CaptureStoring {
         return name.isEmpty ? folder : name
     }
 
-    public func save(_ png: Data, at date: Date, in folder: String?) async -> Bool {
+    public func trash(_ path: String) async -> Bool {
+        do {
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+            return true
+        } catch {
+            Log.capture.error("Could not move a capture to the Trash: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    @MainActor public func reveal(_ path: String) {
+        let file = URL(fileURLWithPath: path)
+        if FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } else {
+            NSWorkspace.shared.open(file.deletingLastPathComponent())
+        }
+    }
+
+    public func save(_ png: Data, at date: Date, in folder: String?) async -> String? {
         let directory = folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? standard
         do {
             // Not a chosen one: where a disk is missing, this would write into its empty place.
             if folder == nil { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
             for attempt in 1...999 {
                 let path = directory.appendingPathComponent(CaptureFileName.name(at: date, attempt: attempt)).path
-                if try Self.create(path, with: png) { return true }
+                if try Self.create(path, with: png) { return path }
             }
             Log.capture.error("Every name for a capture is taken")
         } catch {
             Log.capture.error("Could not save a capture: \(error.localizedDescription, privacy: .public)")
         }
-        return false
+        return nil
     }
 
     /// Returns false when a file of this name exists. Leaves nothing behind when writing fails.

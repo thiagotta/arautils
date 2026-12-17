@@ -44,7 +44,12 @@ private func image(_ width: Int, _ height: Int) -> CGImage {
 
 @MainActor private final class Notices: CaptureNoticePresenting {
     var shown: [CaptureNotice] = [], isUp = false
-    func show(_ notice: CaptureNotice, preview: CapturedPicture?, on display: DisplaySnapshot?) { shown.append(notice); isUp = true }
+    var thumbnail: Thumbnail?
+    func show(_ notice: CaptureNotice, preview: CapturedPicture?, on display: DisplaySnapshot?, thumbnail: Thumbnail?) {
+        shown.append(notice)
+        self.thumbnail = thumbnail
+        isUp = true
+    }
     func dismiss() -> Bool { defer { isUp = false }; return isUp }
 }
 
@@ -58,18 +63,43 @@ private struct Encoder: CaptureEncoding {
 
 @MainActor private final class Clipboard: ClipboardWriting {
     var contents = ["before"]
-    func write(png: Data) -> Bool { contents.append(String(decoding: png, as: UTF8.self)); return true }
+    var works = true
+    /// One change per entry.
+    func write(png: Data) -> Int? {
+        guard works else { return nil }
+        contents.append(String(decoding: png, as: UTF8.self))
+        return contents.count
+    }
+    func clear(ifUnchangedSince change: Int) -> Bool {
+        guard contents.count == change else { return false }
+        contents.append("")
+        return true
+    }
+}
+
+@MainActor private final class Finder: Sendable {
+    nonisolated(unsafe) var revealed: [String] = []
 }
 
 private actor Store: CaptureStoring {
     var works = true
     var files: [String] = []
+    var trashed: [String] = []
     func refuse() { works = false }
-    func save(_ png: Data, at date: Date, in folder: String?) async -> Bool {
-        if works { files.append(String(decoding: png, as: UTF8.self)) }
-        return works
+    func forget() { files = [] }
+    func save(_ png: Data, at date: Date, in folder: String?) async -> String? {
+        guard works else { return nil }
+        files.append(String(decoding: png, as: UTF8.self))
+        return "/\(folder ?? "Screenshots")/\(files.count)"
     }
     nonisolated func name(of folder: String?) -> String { folder ?? "Screenshots" }
+    func trash(_ path: String) async -> Bool {
+        guard files.indices.contains((Int(path.split(separator: "/").last ?? "") ?? 0) - 1) else { return false }
+        trashed.append(path)
+        return true
+    }
+    nonisolated let finder = Finder()
+    @MainActor func reveal(_ path: String) { finder.revealed.append(path) }
 }
 
 @MainActor private final class Fixture {
@@ -243,5 +273,134 @@ private actor Store: CaptureStoring {
         f.coordinator.confirm()
         await f.coordinator.settle()
         #expect(f.clipboard.contents.last == "20 20 20 41")
+    }
+
+    // MARK: The picture in the corner
+
+    @Test func thePictureOffersWhatHasNotHappened() {
+        #expect(ThumbnailAction.available(copied: true, saved: false) == [.save, .delete, .close])
+        #expect(ThumbnailAction.available(copied: false, saved: true) == [.copy, .showInFinder, .delete, .close])
+        #expect(ThumbnailAction.available(copied: true, saved: true) == [.showInFinder, .delete, .close])
+    }
+
+    @Test func aCopiedCaptureCanBeSavedFromTheCorner() async {
+        let f = Fixture()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.notices.thumbnail?.actions == [.save, .delete, .close])
+        #expect(f.notices.thumbnail?.png == Data("20 20 20 40".utf8) && f.notices.thumbnail?.path == nil)
+        #expect(f.notices.thumbnail?.fileName.hasPrefix("Screenshot ") == true)
+        f.coordinator.act(.save)
+        await f.coordinator.settle()
+        #expect(await f.store.files == ["20 20 20 40"])
+        #expect(f.notices.shown.last == .copiedAndSaved(folder: "Screenshots") && f.notices.isUp)
+        #expect(f.notices.thumbnail?.actions == [.showInFinder, .delete, .close] && f.notices.thumbnail?.path == "/Screenshots/1")
+        f.coordinator.act(.showInFinder)
+        #expect(f.store.finder.revealed == ["/Screenshots/1"] && !f.notices.isUp)
+        f.coordinator.act(.delete)
+        await f.coordinator.settle()
+        #expect(await f.store.trashed.isEmpty, "nothing is left to act on once the picture went")
+    }
+
+    @Test func aSavedCaptureCanBeCopiedFromTheCorner() async {
+        let f = Fixture()
+        f.coordinator.destination = .save
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.clipboard.contents == ["before"] && f.notices.thumbnail?.actions == [.copy, .showInFinder, .delete, .close])
+        f.coordinator.act(.copy)
+        #expect(f.clipboard.contents.last == "20 20 20 40" && f.notices.shown.last == .copiedAndSaved(folder: "Screenshots"))
+        #expect(f.notices.thumbnail?.actions == [.showInFinder, .delete, .close])
+    }
+
+    @Test func deleteTrashesTheFileAndEmptiesTheClipboard() async {
+        let f = Fixture()
+        f.coordinator.destination = .copyAndSave
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        f.coordinator.act(.delete)
+        await f.coordinator.settle()
+        #expect(await f.store.trashed == ["/Screenshots/1"] && f.clipboard.contents.last == "" && !f.notices.isUp)
+        #expect(f.notices.shown == [.copiedAndSaved(folder: "Screenshots")])
+    }
+
+    @Test func deleteLeavesWhatWasCopiedSince() async {
+        let f = Fixture()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        f.clipboard.contents.append("text")
+        f.coordinator.act(.delete)
+        #expect(f.clipboard.contents.last == "text" && !f.notices.isUp)
+    }
+
+    @Test func deleteSaysWhenTheFileIsGone() async {
+        let f = Fixture()
+        f.coordinator.destination = .save
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        await f.store.forget()
+        f.coordinator.act(.delete)
+        await f.coordinator.settle()
+        #expect(f.notices.shown.last == .notDeleted && f.notices.thumbnail == nil)
+    }
+
+    @Test func savingFromTheCornerCanFail() async {
+        let f = Fixture()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        await f.store.refuse()
+        f.coordinator.act(.save)
+        await f.coordinator.settle()
+        #expect(f.notices.shown.last == .copiedNotSaved(folder: "Screenshots") && f.notices.thumbnail == nil)
+        f.coordinator.act(.delete)
+        #expect(f.clipboard.contents.last == "20 20 20 40", "the problem has no picture to act on")
+    }
+
+    @Test func copyingFromTheCornerCanFail() async {
+        let f = Fixture()
+        f.coordinator.destination = .save
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        f.clipboard.works = false
+        f.coordinator.act(.copy)
+        #expect(f.notices.shown.last == .savedNotCopied(folder: "Screenshots") && f.notices.thumbnail == nil)
+    }
+
+    @Test func aProblemHasNoPictureToActOn() async {
+        let f = Fixture()
+        f.coordinator.destination = .save
+        await f.store.refuse()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.notices.shown == [.copiedInstead(folder: "Screenshots")] && f.notices.thumbnail == nil)
+    }
+
+    @Test func closeDropAndTimeForgetTheCapture() async {
+        for end in ["close", "dropped", "gone", "next"] {
+            let f = Fixture()
+            await f.choose()
+            f.drag()
+            await f.coordinator.settle()
+            switch end {
+            case "close": f.coordinator.act(.close)
+            case "dropped": f.coordinator.dropped()
+            case "gone": f.coordinator.gone()
+            default:
+                await f.choose()
+                f.coordinator.back()
+            }
+            f.coordinator.act(.save)
+            await f.coordinator.settle()
+            #expect(await f.store.files.isEmpty, "\(end)")
+            if end != "gone" { #expect(!f.notices.isUp, "\(end)") }
+        }
     }
 }

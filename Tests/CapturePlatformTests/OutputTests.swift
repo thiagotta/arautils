@@ -52,8 +52,29 @@ private func temporaryFolder() throws -> URL {
         let pasteboard = NSPasteboard(name: .init("app.arautils.tests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         pasteboard.setString("before", forType: .string)
-        #expect(Clipboard(pasteboard).write(png: Data([1, 2, 3])))
+        #expect(Clipboard(pasteboard).write(png: Data([1, 2, 3])) == pasteboard.changeCount)
         #expect(pasteboard.data(forType: .png) == Data([1, 2, 3]) && pasteboard.string(forType: .string) == nil)
+    }
+
+    @MainActor @Test func theClipboardIsEmptiedOnlyIfNothingCameSince() throws {
+        let pasteboard = NSPasteboard(name: .init("app.arautils.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let clipboard = Clipboard(pasteboard)
+        let first = try #require(clipboard.write(png: Data([1])))
+        pasteboard.clearContents()
+        pasteboard.setString("later", forType: .string)
+        #expect(!clipboard.clear(ifUnchangedSince: first) && pasteboard.string(forType: .string) == "later")
+        let second = try #require(clipboard.write(png: Data([2])))
+        #expect(clipboard.clear(ifUnchangedSince: second) && pasteboard.data(forType: .png) == nil)
+    }
+
+    @Test func aSavedFileGoesToTheTrash() async throws {
+        let parent = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let store = CaptureStore(standard: parent)
+        let path = try #require(await store.save(Data("one".utf8), at: date, in: nil))
+        #expect(await store.trash(path) && !FileManager.default.fileExists(atPath: path))
+        #expect(await !store.trash(path))
     }
 
     @Test func theDefaultFolderIsCreatedAndNothingIsReplaced() async throws {
@@ -61,8 +82,8 @@ private func temporaryFolder() throws -> URL {
         defer { try? FileManager.default.removeItem(at: parent) }
         let folder = parent.appendingPathComponent("Screenshots")
         let store = CaptureStore(standard: folder)
-        #expect(await store.save(Data("one".utf8), at: date, in: nil))
-        #expect(await store.save(Data("two".utf8), at: date, in: nil))
+        #expect(await store.save(Data("one".utf8), at: date, in: nil) == folder.appendingPathComponent(CaptureFileName.name(at: date)).path)
+        #expect(await store.save(Data("two".utf8), at: date, in: nil) != nil)
         #expect(try Data(contentsOf: folder.appendingPathComponent(CaptureFileName.name(at: date))) == Data("one".utf8))
         #expect(try Data(contentsOf: folder.appendingPathComponent(CaptureFileName.name(at: date, attempt: 2))) == Data("two".utf8))
         #expect(store.name(of: nil) == "Screenshots")
@@ -73,7 +94,7 @@ private func temporaryFolder() throws -> URL {
         defer { try? FileManager.default.removeItem(at: parent) }
         let gone = parent.appendingPathComponent("Disk").path
         let store = CaptureStore(standard: parent.appendingPathComponent("unused"))
-        #expect(await !store.save(Data("one".utf8), at: date, in: gone))
+        #expect(await store.save(Data("one".utf8), at: date, in: gone) == nil)
         #expect(!FileManager.default.fileExists(atPath: gone) && store.name(of: gone) == "Disk")
         #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty)
     }

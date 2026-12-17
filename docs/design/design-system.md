@@ -68,7 +68,8 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 |---|---|---|
 | `motion.showDelay` | 100 ms | default delay before the switcher appears, measured from key press; the user can choose 0, 200 or 300 ms |
 | `motion.hotPath` | none | summon, selection, dismiss |
-| `motion.confirmation` | 2 s | how long a confirmation stays |
+| `motion.thumbnail` | 5 s | how long the picture of a capture stays in the corner |
+| `motion.afterHover` | 2 s | how long it stays after the pointer leaves it |
 | `motion.problem` | 5 s | how long a problem stays |
 | `motion.standard` | 200 ms ease-out | non-hot-path transitions |
 
@@ -128,7 +129,9 @@ Handles of a selection that is adjusted: `Capture.handleSize` (8 pt) squares in 
 
 ### Confirmation in the corner
 
-HUD background with `radius.tile` and `space.sm` padding, `space.lg` from the lower right corner of the visible area. The picture fits into 200 × 120 pt and is never enlarged, with `radius.thumb` and the thumbnail outline; one line below in `type.tileTitle`. A problem has no picture but a red `exclamationmark.triangle.fill` and as many lines as it needs, 280 pt wide. Takes no clicks, appears and goes without animation.
+HUD background with `radius.tile` and `space.sm` padding, `space.lg` from the lower right corner of the visible area. The picture fits into 200 × 120 pt and is never enlarged, with `radius.thumb` and the thumbnail outline; one line below in `type.tileTitle`. A problem has no picture but a red `exclamationmark.triangle.fill` and as many lines as it needs, 280 pt wide, takes no clicks and stays `motion.problem`. Appears and goes without animation.
+
+The picture of a capture takes the pointer but never the keyboard; the app in front stays active. With the pointer on it, the line gives way to a row of borderless 24 × 20 pt buttons with 13 pt symbols in `secondaryLabelColor` (`labelColor` and a `selectionFill` rect of `radius.thumb` under the pointer), `space.xs` apart, Close alone at the right end. The panel is never narrower than that row, so hovering changes nothing else. Open hand over the picture, which can be dragged out.
 
 ### Onboarding / permission window
 

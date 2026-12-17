@@ -107,3 +107,7 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 11. With "Adjust before capturing": drag, let go, drag a handle, ⌥→, Return. → Handles, the edge moves, Return captures; Escape goes back to choosing.
 12. Capture Previous Area from the menu, then after restarting AraUtils. → The same area, at once, no overlay. Dimmed in the menu before the first capture.
 13. Every settings page of Screenshots on the smallest display. → No scrolling. *Caught: the Capture page scrolled once the precision rows came.*
+14. Capture, point at the picture in the corner, wait ten seconds, Save, Show in Finder. → It stays while pointed at; the file is written and shown; the app you were in stays active.
+15. Capture, drag the picture into Finder, then another into Messages, then cancel one with Escape after a few seconds. → A file named like a capture; the picture; nothing, and the picture still there. *Caught: it timed out during the drag.*
+16. Capture, drag the picture, press ⌥⇥, point at a window, let go of ⌥, drop. → The switcher appears over the drag and the picture lands in that window. *Caught: AraUtils' own drag swallowed its shortcuts.*
+17. Live checks that drag: every drag that should come to nothing is let go over the check's own window. *Caught: test pictures landed in the user's open app.*

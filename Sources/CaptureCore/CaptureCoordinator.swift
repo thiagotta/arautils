@@ -27,7 +27,9 @@ public final class CaptureCoordinator {
     private var pictures: [FrozenDisplay] = []
     private var delivery: Task<Void, Never>?
     /// Came up while the next capture was already under way, and is shown after it.
-    private var waiting: (CaptureNotice, CapturedPicture?, DisplaySnapshot?)?
+    private var waiting: (CaptureNotice, CapturedPicture?, DisplaySnapshot?, Thumbnail?)?
+    /// The capture whose picture is in the corner, kept only while it is there.
+    private var shown: Shown?
     private var summon: PerfSpan?
 
     public var destination = CaptureDestination.copy
@@ -95,15 +97,89 @@ public final class CaptureCoordinator {
     }
 
     /// Returns once everything chosen so far has been delivered. For tests and live checks.
-    public func settle() async { await delivery?.value }
+    public func settle() async {
+        await delivery?.value
+        await acting?.value
+    }
+
+    // MARK: The picture in the corner
+
+    private struct Shown {
+        let png: Data, preview: CapturedPicture, date: Date, display: DisplaySnapshot, folder: String?
+        var change: Int?, path: String?
+
+        var thumbnail: Thumbnail {
+            Thumbnail(
+                actions: ThumbnailAction.available(copied: change != nil, saved: path != nil), png: png,
+                fileName: CaptureFileName.name(at: date, attempt: 1), path: path
+            )
+        }
+    }
+
+    private var acting: Task<Void, Never>?
+
+    /// A button of the picture in the corner.
+    public func act(_ action: ThumbnailAction) {
+        guard var capture = shown else { return }
+        let folderName = store.name(of: capture.folder)
+        Log.capture.info("Capture in the corner: \(action.rawValue, privacy: .public)")
+        switch action {
+        case .copy:
+            capture.change = clipboard.write(png: capture.png)
+            guard capture.change != nil else { return replace(with: .savedNotCopied(folder: folderName), display: capture.display) }
+            showAgain(capture)
+        case .save:
+            acting = Task {
+                capture.path = await store.save(capture.png, at: capture.date, in: capture.folder)
+                // Another capture, or Close, came first.
+                guard shown?.date == capture.date else { return }
+                guard capture.path != nil else { return replace(with: .copiedNotSaved(folder: folderName), display: capture.display) }
+                showAgain(capture)
+            }
+        case .showInFinder:
+            if let path = capture.path { store.reveal(path) }
+            removePicture()
+        case .delete:
+            removePicture()
+            if let change = capture.change { _ = clipboard.clear(ifUnchangedSince: change) }
+            guard let path = capture.path else { return }
+            acting = Task {
+                if await !store.trash(path) { report(.notDeleted, nil, capture.display) }
+            }
+        case .close:
+            removePicture()
+        }
+    }
+
+    /// The picture was dropped somewhere that took it.
+    public func dropped() { removePicture() }
+
+    /// The picture left the corner by itself.
+    public func gone() { shown = nil }
+
+    private func showAgain(_ capture: Shown) {
+        shown = capture
+        let notice = CaptureNotice.result(.copyAndSave, copied: capture.change != nil, saved: capture.path != nil, folder: store.name(of: capture.folder))
+        report(notice, capture.preview, capture.display, thumbnail: capture.thumbnail)
+    }
+
+    private func replace(with problem: CaptureNotice, display: DisplaySnapshot) {
+        shown = nil
+        report(problem, nil, display)
+    }
+
+    private func removePicture() {
+        shown = nil
+        _ = notices.dismiss()
+    }
 
     private func send(_ input: CaptureMachine.Input) {
         for effect in machine.handle(input) { run(effect) }
         guard machine.isIdle else { return }
         pictures = []
-        if let (notice, preview, display) = waiting {
+        if let (notice, preview, display, thumbnail) = waiting {
             waiting = nil
-            notices.show(notice, preview: preview, on: display)
+            notices.show(notice, preview: preview, on: display, thumbnail: thumbnail)
         }
     }
 
@@ -158,6 +234,7 @@ public final class CaptureCoordinator {
     private func freeze(_ displays: [DisplaySnapshot], session: Int) {
         waiting = nil
         let wasShowing = notices.dismiss()
+        shown = nil
         Task {
             if wasShowing { try? await Task.sleep(for: .seconds(timing.clearing)) }
             // Both at the same moment, so that the windows are where the picture shows them.
@@ -217,23 +294,26 @@ public final class CaptureCoordinator {
     private func hand(
         over capture: EncodedCapture, to destination: CaptureDestination, in folder: String?, at date: Date, from display: DisplaySnapshot
     ) async {
-        var copied = destination.copies && clipboard.write(png: capture.png)
-        let saved = destination.saves ? await store.save(capture.png, at: date, in: folder) : false
-        if !destination.copies, !saved { copied = clipboard.write(png: capture.png) }
-        report(.result(destination, copied: copied, saved: saved, folder: store.name(of: folder)), capture.preview, display)
+        var change = destination.copies ? clipboard.write(png: capture.png) : nil
+        let path = destination.saves ? await store.save(capture.png, at: date, in: folder) : nil
+        if !destination.copies, path == nil { change = clipboard.write(png: capture.png) }
+        let notice = CaptureNotice.result(destination, copied: change != nil, saved: path != nil, folder: store.name(of: folder))
+        guard !notice.isProblem else { return report(notice, nil, display) }
+        shown = Shown(png: capture.png, preview: capture.preview, date: date, display: display, folder: folder, change: change, path: path)
+        report(notice, capture.preview, display, thumbnail: shown?.thumbnail)
     }
 
-    private func report(_ notice: CaptureNotice, _ preview: CapturedPicture?, _ display: DisplaySnapshot?) {
+    private func report(_ notice: CaptureNotice, _ preview: CapturedPicture?, _ display: DisplaySnapshot?, thumbnail: Thumbnail? = nil) {
         if notice.isProblem {
             Log.capture.error("\(notice.text, privacy: .public)")
         } else {
             Log.capture.info("\(notice.text, privacy: .private)")
         }
         if machine.isIdle {
-            notices.show(notice, preview: preview, on: display)
+            notices.show(notice, preview: preview, on: display, thumbnail: thumbnail)
         } else {
             // It would lie on the frozen screen, or get into the next picture.
-            waiting = (notice, preview, display)
+            waiting = (notice, preview, display, thumbnail)
         }
     }
 

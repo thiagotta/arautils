@@ -95,10 +95,15 @@ final class CaptureFeature {
         didSet { coordinator.onAreaCaptured = onAreaCaptured }
     }
 
+    private let notices = CaptureNoticeController()
+
     init() {
         coordinator = CaptureCoordinator(
-            screen: screen, overlay: overlay, notices: CaptureNoticeController(), encoder: PNGEncoder(), clipboard: Clipboard(), store: CaptureStore()
+            screen: screen, overlay: overlay, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(), store: CaptureStore()
         )
+        notices.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        notices.connect(to: coordinator)
+        notices.onDragging = { $0 ? HotkeyCenter.shared.beginOwnDrag() : HotkeyCenter.shared.endOwnDrag() }
         shortcuts = CaptureShortcuts { [weak self] in self?.capture($0) }
         overlay.allowPointer = { PrivateSymbols.allowPointerInBackground() }
         overlay.connect(to: coordinator)

@@ -166,8 +166,16 @@ enum SnapshotRunner {
         ]
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }
-            for (name, notice, size) in notices {
-                let view = CaptureFixtures.notice(notice, preview: size)
+            // Under the pointer: the buttons of a capture copied, saved, or both; a tiny one.
+            let hovered: [(String, CaptureNotice, CGSize?, Bool?, Bool)] = [
+                ("buttons-copied", .copied, CGSize(width: 200, height: 112), false, true),
+                ("buttons-saved", .saved(folder: folder), CGSize(width: 200, height: 112), true, false),
+                ("buttons-both", .copiedAndSaved(folder: folder), CGSize(width: 90, height: 60), true, true),
+                ("buttons-tiny", .copied, CGSize(width: 4, height: 4), false, true),
+                ("buttons-tall", .saved(folder: folder), CGSize(width: 30, height: 120), true, false),
+            ]
+            for (name, notice, size, saved, copied) in notices.map({ ($0.0, $0.1, $0.2, Bool?.none, true) }) + hovered {
+                let view = CaptureFixtures.notice(notice, preview: size, buttons: saved, copied: copied)
                 let canvas = BackdropView(frame: NSRect(x: 0, y: 0, width: view.frame.width + 48, height: view.frame.height + 48))
                 view.setFrameOrigin(NSPoint(x: 24, y: 24))
                 canvas.addSubview(view)

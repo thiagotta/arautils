@@ -56,7 +56,8 @@ public protocol CaptureOverlayPresenting: AnyObject {
 /// The line in the corner.
 @MainActor
 public protocol CaptureNoticePresenting: AnyObject {
-    func show(_ notice: CaptureNotice, preview: CapturedPicture?, on display: DisplaySnapshot?)
+    /// A thumbnail makes the picture something to act on and drag out.
+    func show(_ notice: CaptureNotice, preview: CapturedPicture?, on display: DisplaySnapshot?, thumbnail: Thumbnail?)
     /// Returns whether one was showing, which may still be on the screen for a moment.
     func dismiss() -> Bool
 }
@@ -68,12 +69,20 @@ public protocol CaptureEncoding: Sendable {
 
 @MainActor
 public protocol ClipboardWriting: AnyObject {
-    func write(png: Data) -> Bool
+    /// The clipboard's change count after writing; nil when it did not take it.
+    func write(png: Data) -> Int?
+    /// Empties it when nothing was copied since that change. Returns whether it did.
+    func clear(ifUnchangedSince change: Int) -> Bool
 }
 
 public protocol CaptureStoring: Sendable {
     /// Writes a new file, never over another one. Nil is the default folder, which is created.
-    func save(_ png: Data, at date: Date, in folder: String?) async -> Bool
+    /// Returns the file's path; nil when it could not be written.
+    func save(_ png: Data, at date: Date, in folder: String?) async -> String?
     /// What the user calls the folder.
     func name(of folder: String?) -> String
+    /// Moves it to the Trash. Returns whether it did.
+    func trash(_ path: String) async -> Bool
+    /// Shows it selected in Finder, or its folder when it is gone.
+    @MainActor func reveal(_ path: String)
 }

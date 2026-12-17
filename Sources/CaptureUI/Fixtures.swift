@@ -54,13 +54,19 @@ public enum CaptureFixtures {
         }
     }
 
-    public static func notice(_ notice: CaptureNotice, preview: CGSize? = nil) -> NSView {
+    /// With `saved`, the buttons of a capture that has a file or not, shown as under the pointer.
+    public static func notice(_ notice: CaptureNotice, preview: CGSize? = nil, buttons saved: Bool? = nil, copied: Bool = true) -> NSView {
         let picture = preview.flatMap { size in
             draw(size: size) { context in
                 screen(dark: false).map { context.draw($0, in: CGRect(x: -90, y: size.height - 400, width: 900, height: 560)) }
             }
         }
-        return NoticeView(notice, preview: picture.map { CapturedPicture(image: $0, scale: 2) }, style: .opaque)
+        let thumbnail = saved.map {
+            Thumbnail(actions: ThumbnailAction.available(copied: copied, saved: $0), png: Data(), fileName: "Screenshot.png", path: nil)
+        }
+        let view = NoticeView(notice, preview: picture.map { CapturedPicture(image: $0, scale: 2) }, thumbnail: thumbnail, style: .opaque)
+        view.hover(saved != nil)
+        return view
     }
 
     static func screen(dark: Bool, scale: CGFloat = 2) -> CGImage? {
