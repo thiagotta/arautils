@@ -90,8 +90,15 @@ public final class CaptureOverlayController: CaptureOverlayPresenting {
         }
         CATransaction.flush()
         takeKeyboard()
-        panels.first.map { announce(OverlayView.instructions, from: $0.view) }
+        panels.first.map {
+            let instructions = readsText ? OverlayView.textInstructions : OverlayView.instructions
+            $0.view.setAccessibilityLabel(instructions)
+            announce(instructions, from: $0.view)
+        }
     }
+
+    private var readsText = false
+    public func prepare(for kind: CaptureKind) { readsText = kind == .text }
 
     public func setMode(_ mode: CaptureMachine.Mode) {
         panels.forEach { $0.view.mode = mode }

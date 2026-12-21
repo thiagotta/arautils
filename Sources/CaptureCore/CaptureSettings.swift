@@ -14,10 +14,11 @@ public enum CaptureDestination: String, CaseIterable, Sendable {
 /// Reads and writes plain property-list values. Whatever is missing or makes no sense becomes the
 /// default.
 public struct CaptureSettings: Equatable, Sendable {
-    /// ⌘⇧2 and ⌘⇧1; none for the previous area.
+    /// ⌘⇧2 and ⌘⇧1, none for the previous area, ⌃⌘⇧2 for text.
     public static let defaultShortcuts: [CaptureKind: KeyCombo] = [
         .area: KeyCombo(keyCode: 19, modifiers: [.command, .shift]),
         .fullScreen: KeyCombo(keyCode: 18, modifiers: [.command, .shift]),
+        .text: KeyCombo(keyCode: 19, modifiers: [.control, .command, .shift]),
     ]
 
     /// Any can be missing; the menu offers every capture anyway.

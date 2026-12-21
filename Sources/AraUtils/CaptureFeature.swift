@@ -99,7 +99,7 @@ final class CaptureFeature {
 
     init() {
         coordinator = CaptureCoordinator(
-            screen: screen, overlay: overlay, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(), store: CaptureStore()
+            screen: screen, overlay: overlay, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(), store: CaptureStore(), reader: VisionReader()
         )
         notices.allowPointer = { PrivateSymbols.allowPointerInBackground() }
         notices.connect(to: coordinator)

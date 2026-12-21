@@ -164,6 +164,9 @@ enum SnapshotRunner {
             ("copied-instead", .copiedInstead(folder: folder), nil), ("not-saved", .copiedNotSaved(folder: folder), nil),
             ("not-copied", .notCopied, nil), ("saved-not-copied", .savedNotCopied(folder: folder), nil), ("lost", .lost, nil),
             ("failed", .captureFailed, nil), ("previous-gone", .previousAreaGone, nil),
+            ("text", .copiedText(lines: 3), CGSize(width: 200, height: 60)),
+            ("code", .copiedCode("https://example.com/a/rather/long/address/for/a/code"), CGSize(width: 80, height: 80)),
+            ("no-text", .noText, nil), ("not-read", .notRead, nil),
         ]
         for (appearanceName, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             guard let appearance = NSAppearance(named: appearanceName) else { continue }

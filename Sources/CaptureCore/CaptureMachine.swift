@@ -3,6 +3,11 @@ import CoreGraphics
 /// The captures a shortcut or the menu can start.
 public enum CaptureKind: String, CaseIterable, Sendable {
     case area, fullScreen, previousArea
+    /// Chosen like an area; what is in it is read instead of captured.
+    case text
+
+    /// Whether the user chooses what to capture.
+    public var chooses: Bool { self == .area || self == .text }
 }
 
 /// What a capture is to do besides the usual, read from the settings when it starts.
@@ -217,8 +222,7 @@ public struct CaptureMachine: Sendable {
         guard let current = displays.first(where: { $0.contains(pointer) }) ?? displays.first else { return [.reportFailure] }
         let target: CaptureTarget
         switch kind {
-        case .area: target = .display(current)
-        case .fullScreen: target = .display(current)
+        case .area, .text, .fullScreen: target = .display(current)
         case .previousArea:
             guard let area = options.previousArea else { return [] }
             guard let (rect, display) = area.place(on: displays, pointer: pointer) else { return [.reportAreaGone] }
@@ -231,7 +235,7 @@ public struct CaptureMachine: Sendable {
         windows = nil
         square = false
         centred = false
-        guard kind == .area else {
+        guard kind.chooses else {
             state = .freezingOne(target)
             return [.freeze(session: session, displays: [target.display])]
         }

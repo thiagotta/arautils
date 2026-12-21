@@ -62,6 +62,7 @@ Press ⇧⌘2, drag over what you want to show, paste it. The screen stands stil
 - **An area, a window or the whole screen.** Space switches to windows, ⇧⌘1 takes the screen.
 - **To the pixel.** A magnifier while you aim, arrow keys to nudge, and the last area again with one shortcut.
 - **Sharp at its size.** Pasted at the size you saw it.
+- **Text too.** ⌃⇧⌘2 copies the text in an area, or what a QR code says, read on your Mac.
 - **Copied, saved or both**, without the app you were in losing its place. Then drag it from the corner into any app, or save, show or delete it there.
 
 [All keys and options →](docs/screen-capture.md)
@@ -75,7 +76,7 @@ Press ⇧⌘2, drag over what you want to show, paste it. The screen stands stil
 
 ## Coming next
 
-Text recognition, an editor and pinning for screenshots, in the spirit of Shottr. See the [roadmap](docs/screen-capture-roadmap.md).
+An editor and pinning for screenshots, in the spirit of Shottr. See the [roadmap](docs/screen-capture-roadmap.md).
 
 ## Get it
 

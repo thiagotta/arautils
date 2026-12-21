@@ -70,6 +70,13 @@ private struct Encoder: CaptureEncoding {
         contents.append(String(decoding: png, as: UTF8.self))
         return contents.count
     }
+    var text: [String] = []
+    func write(text: String) -> Int? {
+        guard works else { return nil }
+        self.text.append(text)
+        contents.append("text")
+        return contents.count
+    }
     func clear(ifUnchangedSince change: Int) -> Bool {
         guard contents.count == change else { return false }
         contents.append("")
@@ -102,15 +109,28 @@ private actor Store: CaptureStoring {
     @MainActor func reveal(_ path: String) { finder.revealed.append(path) }
 }
 
+/// Answers with what it was told, after the given delay.
+private final class Reader: CaptureReading, @unchecked Sendable {
+    var answer: ReadText? = ReadText(lines: ["Hello", "World"])
+    var delay: Duration = .zero
+    var asked: [String] = []
+    func read(_ picture: CapturedPicture, pixels: CGRect?) async -> ReadText? {
+        asked.append(pixels.map { "\(Int($0.minX)) \(Int($0.minY)) \(Int($0.width)) \(Int($0.height))" } ?? "all \(picture.image.width)")
+        try? await Task.sleep(for: delay)
+        return answer
+    }
+}
+
 @MainActor private final class Fixture {
-    let screen = Screen(), overlay = Overlay(), notices = Notices(), clipboard = Clipboard(), store = Store()
+    let screen = Screen(), overlay = Overlay(), notices = Notices(), clipboard = Clipboard(), store = Store(), reader = Reader()
     let coordinator: CaptureCoordinator
-    init(patience: TimeInterval = 5) {
+    init(patience: TimeInterval = 5, reading: TimeInterval = 3) {
         var timing = CaptureCoordinator.Timing()
         timing.patience = patience
+        timing.reading = reading
         timing.clearing = 0
         coordinator = CaptureCoordinator(
-            screen: screen, overlay: overlay, notices: notices, encoder: Encoder(), clipboard: clipboard, store: store, timing: timing
+            screen: screen, overlay: overlay, notices: notices, encoder: Encoder(), clipboard: clipboard, store: store, reader: reader, timing: timing
         )
     }
     func wait(_ condition: () -> Bool) async { for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(5)) } }
@@ -402,5 +422,63 @@ private actor Store: CaptureStoring {
             #expect(await f.store.files.isEmpty, "\(end)")
             if end != "gone" { #expect(!f.notices.isUp, "\(end)") }
         }
+    }
+
+    // MARK: Text
+
+    @Test func textIsReadFromTheChosenAreaAndCopiedAsText() async {
+        let f = Fixture()
+        f.coordinator.destination = .copyAndSave
+        let before = f.coordinator.previousArea
+        f.coordinator.trigger(.text)
+        await f.wait { f.overlay.shows > 0 }
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.reader.asked == ["20 20 20 40"])
+        #expect(f.clipboard.text == ["Hello\nWorld"] && f.notices.shown == [.copiedText(lines: 2)] && f.notices.thumbnail == nil)
+        #expect(await f.store.files.isEmpty && f.coordinator.previousArea == before, "no file, and the previous area stays")
+    }
+
+    @Test func aCodeWinsOverTheTextAroundIt() async {
+        let f = Fixture()
+        f.reader.answer = ReadText(lines: ["Scan me"], codes: ["https://example.com"])
+        f.coordinator.trigger(.text)
+        await f.wait { f.overlay.shows > 0 }
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.clipboard.text == ["https://example.com"] && f.notices.shown == [.copiedCode("https://example.com")])
+    }
+
+    @Test(arguments: [(ReadText?.some(ReadText()), CaptureNotice.noText), (nil, .notRead)])
+    func nothingReadLeavesTheClipboard(_ answer: ReadText?, _ notice: CaptureNotice) async {
+        let f = Fixture()
+        f.reader.answer = answer
+        f.coordinator.trigger(.text)
+        await f.wait { f.overlay.shows > 0 }
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.clipboard.contents == ["before"] && f.notices.shown == [notice])
+    }
+
+    @Test func readingThatTakesTooLongIsGivenUp() async {
+        let f = Fixture(reading: 0.05)
+        f.reader.delay = .seconds(5)
+        f.coordinator.trigger(.text)
+        await f.wait { f.overlay.shows > 0 }
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.notices.shown == [.notRead] && f.clipboard.contents == ["before"], "\(f.notices.shown) \(f.overlay.shows) \(f.reader.asked)")
+    }
+
+    @Test func anOrdinaryCaptureAfterTextIsAPictureAgain() async {
+        let f = Fixture()
+        f.coordinator.trigger(.text)
+        await f.wait { f.overlay.shows > 0 }
+        f.drag()
+        await f.coordinator.settle()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        #expect(f.clipboard.contents.last == "20 20 20 40" && f.reader.asked.count == 1)
     }
 }

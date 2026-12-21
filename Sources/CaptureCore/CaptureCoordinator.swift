@@ -11,6 +11,8 @@ public final class CaptureCoordinator {
         public var patience: TimeInterval = 3
         /// How long a confirmation that was just taken away may still be on the screen.
         public var clearing: TimeInterval = 0.05
+        /// How long Vision may take to read an area.
+        public var reading: TimeInterval = 3
         public init() {}
     }
 
@@ -20,6 +22,7 @@ public final class CaptureCoordinator {
     private let encoder: CaptureEncoding
     private let clipboard: ClipboardWriting
     private let store: CaptureStoring
+    private let reader: CaptureReading?
     private let timing: Timing
     private let now: () -> Date
 
@@ -31,6 +34,8 @@ public final class CaptureCoordinator {
     /// The capture whose picture is in the corner, kept only while it is there.
     private var shown: Shown?
     private var summon: PerfSpan?
+    /// What the session under way is for.
+    private var kind = CaptureKind.area
 
     public var destination = CaptureDestination.copy
     public var folder: String?
@@ -43,8 +48,10 @@ public final class CaptureCoordinator {
 
     public init(
         screen: ScreenReading, overlay: CaptureOverlayPresenting, notices: CaptureNoticePresenting, encoder: CaptureEncoding,
-        clipboard: ClipboardWriting, store: CaptureStoring, timing: Timing = Timing(), now: @escaping () -> Date = { Date() }
+        clipboard: ClipboardWriting, store: CaptureStoring, reader: CaptureReading? = nil, timing: Timing = Timing(),
+        now: @escaping () -> Date = { Date() }
     ) {
+        self.reader = reader
         self.screen = screen
         self.overlay = overlay
         self.notices = notices
@@ -67,6 +74,8 @@ public final class CaptureCoordinator {
         let displays = screen.displays
         Log.capture.info("Capture of \(kind.rawValue, privacy: .public) began on \(displays.count) display(s)")
         let options = CaptureOptions(showsMagnifier: showsMagnifier, adjusts: adjustsBeforeCapturing, previousArea: previousArea)
+        self.kind = kind
+        overlay.prepare(for: kind)
         send(.trigger(kind, displays: displays, pointer: screen.pointer, options: options))
         ready.end()
     }
@@ -202,6 +211,10 @@ public final class CaptureCoordinator {
             span.end()
             endSummon()
         case .deliver(let target):
+            if kind == .text {
+                Log.capture.info("Reading \(Self.describe(target), privacy: .public)")
+                return read(target)
+            }
             Log.capture.info("Delivering \(Self.describe(target), privacy: .public)")
             if case .area(let rect, let display) = target {
                 let area = PreviousArea(rect, on: display)
@@ -281,14 +294,49 @@ public final class CaptureCoordinator {
     }
 
     private func encode(_ target: CaptureTarget, alone: CapturedPicture?, frozen: FrozenDisplay?) async -> EncodedCapture? {
-        if let alone { return await encoder.encode(alone, pixels: nil) }
+        guard let (picture, pixels) = Self.source(target, alone: alone, frozen: frozen) else { return nil }
+        return await encoder.encode(picture, pixels: pixels)
+    }
+
+    /// The window by itself, or the pixels to cut from the frozen display.
+    private static func source(_ target: CaptureTarget, alone: CapturedPicture?, frozen: FrozenDisplay?) -> (CapturedPicture, CGRect?)? {
+        if let alone { return (alone, nil) }
         guard let frozen else { return nil }
         let pixels: CGRect? = switch target {
         case .area(let area, let display): SelectionGeometry.pixels(of: area, on: display)
         case .window(let window, let display): SelectionGeometry.pixels(of: window.frame, on: display)
         case .display: nil
         }
-        return await encoder.encode(CapturedPicture(image: frozen.image, scale: frozen.display.scale), pixels: pixels)
+        return (CapturedPicture(image: frozen.image, scale: frozen.display.scale), pixels)
+    }
+
+    /// Reads what is in the target and copies it as text; the picture goes nowhere.
+    private func read(_ target: CaptureTarget) {
+        let before = delivery, frozen = pictures.first { $0.display.id == target.display.id }
+        let window: Task<CapturedPicture?, Never>? = if case .window(let window, _) = target {
+            Task { await Self.firstAnswer(within: timing.patience) { [screen] in await screen.picture(ofWindow: window.id) } }
+        } else { nil }
+        delivery = Task {
+            let span = PerfSpan("capture.read")
+            await readAndCopy(target, window: window, before: before, frozen: frozen)
+            span.end()
+        }
+    }
+
+    private func readAndCopy(_ target: CaptureTarget, window: Task<CapturedPicture?, Never>?, before: Task<Void, Never>?, frozen: FrozenDisplay?) async {
+        let alone = await window?.value
+        await before?.value
+        guard let (picture, pixels) = Self.source(target, alone: alone, frozen: frozen) else {
+            return report(.captureFailed, nil, target.display)
+        }
+        async let preview = encoder.preview(picture, pixels: pixels)
+        let found = await Self.firstAnswer(within: timing.reading) { [reader] () async -> ReadText? in
+            await reader?.read(picture, pixels: pixels)
+        }
+        guard let found else { return report(.notRead, nil, target.display) }
+        let notice = found.notice
+        if let text = found.clipboardText, clipboard.write(text: text) == nil { return report(.notCopied, nil, target.display) }
+        report(notice, notice.isProblem ? nil : await preview, target.display)
     }
 
     private func hand(

@@ -17,12 +17,14 @@ extension LiveCheck {
         if CommandLine.arguments.contains("session") { return await checkSession() }
         if CommandLine.arguments.contains("precision") { return await checkPrecision() }
         if CommandLine.arguments.contains("thumbnail") { return await checkThumbnail() }
+        if CommandLine.arguments.contains("text") { return await checkText() }
         await checkFreezing()
         await checkClearOverlay()
         await checkOpenMenu()
         await checkSession()
         await checkPrecision()
         await checkThumbnail()
+        await checkText()
         await checkCoveredWindow()
     }
 
@@ -610,6 +612,113 @@ extension LiveCheck {
         report(arrived && files(dropped).first?.hasPrefix("Screenshot ") == true, "Dropped, it arrives as a file named like a capture", now() - released)
         report(files(folder).isEmpty, "Nothing is written anywhere else")
         report(await wait { notices.frame == nil }, "After the drop the picture goes")
+    }
+
+    /// Reads windows of its own: twenty lines of known text, a QR code, a plain colour.
+    private static func checkText() async {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        let pasteboard = NSPasteboard(name: .init("app.arautils.livecheck.text"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        let controller = CaptureOverlayController(), notices = CaptureNoticeController()
+        let coordinator = CaptureCoordinator(
+            screen: SystemScreen(), overlay: controller, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(pasteboard),
+            store: CaptureStore(standard: FileManager.default.temporaryDirectory), reader: VisionReader()
+        )
+        controller.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        controller.connect(to: coordinator)
+        guard let display = ScreenFreezer.displays().first, let screen = NSScreen.screens.first else { return }
+        defer { _ = notices.dismiss() }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<1500 where !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+            return condition()
+        }
+        let lines = (1...20).map { "Line \($0) of the AraUtils text check, number \($0 * 7919)" }
+        let frame = NSRect(x: screen.frame.midX - 300, y: screen.frame.midY - 200, width: 600, height: 400)
+        func read(_ view: NSView, waitingFor change: Bool = true) async -> (String?, Double) {
+            let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.level = .popUpMenu
+            panel.isReleasedWhenClosed = false
+            panel.contentView = view
+            panel.orderFrontRegardless()
+            defer { panel.orderOut(nil) }
+            await pause(0.3)
+            pasteboard.clearContents()
+            pasteboard.setString("before", forType: .string)
+            let changes = pasteboard.changeCount
+            coordinator.trigger(.text)
+            _ = await wait { controller.isUp }
+            await pause(0.4)
+            let top = CGPoint(x: frame.minX, y: screen.frame.maxY - frame.maxY)
+            coordinator.pointerDown(at: top, display: display.id)
+            coordinator.pointerMoved(to: CGPoint(x: top.x + frame.width, y: top.y + frame.height))
+            let released = now()
+            coordinator.pointerUp(at: CGPoint(x: top.x + frame.width, y: top.y + frame.height))
+            await coordinator.settle()
+            let took = now() - released
+            if change { _ = await wait { pasteboard.changeCount != changes } }
+            await pause(0.2)
+            return (pasteboard.string(forType: .string), took)
+        }
+
+        // The first reading also loads Vision's models.
+        let (_, first) = await read(TextLinesView(lines))
+        print("  – first reading after \(Int(first * 1000)) ms")
+        let (text, took) = await read(TextLinesView(lines))
+        let got = text?.components(separatedBy: "\n") ?? []
+        print("  – read \(got.count) lines in \(Int(took * 1000)) ms; first \"\(got.first ?? "")\", last \"\(got.last ?? "")\"")
+        report(got == lines, "Twenty lines are copied exactly, in order")
+        report(took <= 1, "Within a second of letting go", took)
+        report(notices.frame != nil, "The corner says so")
+
+        let (code, _) = await read(QRView("https://example.com/arautils-check"))
+        report(code == "https://example.com/arautils-check", "A QR code's content is copied, not its caption")
+
+        let plain = NSView()
+        plain.wantsLayer = true
+        plain.layer?.backgroundColor = NSColor.systemTeal.cgColor
+        let (nothing, _) = await read(plain, waitingFor: false)
+        report(nothing == "before", "Nothing to read leaves the clipboard as it was")
+    }
+
+    private final class TextLinesView: NSView {
+        let lines: [String]
+        init(_ lines: [String]) {
+            self.lines = lines
+            super.init(frame: .zero)
+        }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+        override var isFlipped: Bool { true }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.white.setFill()
+            bounds.fill()
+            for (index, line) in lines.enumerated() {
+                (line as NSString).draw(
+                    at: NSPoint(x: 16, y: 8 + CGFloat(index) * 19.5),
+                    withAttributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black]
+                )
+            }
+        }
+    }
+
+    private final class QRView: NSView {
+        let image: CGImage?
+        init(_ text: String) {
+            let filter = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(text.utf8)])
+            image = filter?.outputImage.flatMap { CIContext().createCGImage($0, from: $0.extent) }
+            super.init(frame: .zero)
+        }
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.white.setFill()
+            bounds.fill()
+            guard let image, let context = NSGraphicsContext.current?.cgContext else { return }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: bounds.midX - 120, y: bounds.midY - 100, width: 240, height: 240))
+            ("Scan to open" as NSString).draw(at: NSPoint(x: bounds.midX - 40, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 14)])
+        }
     }
 
     /// Takes promised files and writes them into a folder.

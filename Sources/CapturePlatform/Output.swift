@@ -18,6 +18,12 @@ public struct PNGEncoder: CaptureEncoding {
         return EncodedCapture(png: png, preview: Self.preview(of: image, scale: picture.scale))
     }
 
+    @concurrent
+    public func preview(_ picture: CapturedPicture, pixels: CGRect?) async -> CapturedPicture? {
+        guard let image = pixels.map({ picture.image.cropping(to: $0) }) ?? picture.image else { return nil }
+        return Self.preview(of: image, scale: picture.scale)
+    }
+
     /// States the resolution, so that a picture from a Retina display is not pasted at twice its size.
     static func png(of image: CGImage, scale: CGFloat) -> Data? {
         let data = NSMutableData()
@@ -53,6 +59,11 @@ public final class Clipboard: ClipboardWriting {
     public func write(png: Data) -> Int? {
         pasteboard.clearContents()
         return pasteboard.setData(png, forType: .png) ? pasteboard.changeCount : nil
+    }
+
+    public func write(text: String) -> Int? {
+        pasteboard.clearContents()
+        return pasteboard.setString(text, forType: .string) ? pasteboard.changeCount : nil
     }
 
     public func clear(ifUnchangedSince change: Int) -> Bool {

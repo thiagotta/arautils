@@ -121,3 +121,5 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 15. Capture, drag the picture into Finder, then another into Messages, then cancel one with Escape after a few seconds. → A file named like a capture; the picture; nothing, and the picture still there. *Caught: it timed out during the drag.*
 16. Capture, drag the picture, press ⌥⇥, point at a window, let go of ⌥, drop. → The switcher appears over the drag and the picture lands in that window. *Caught: AraUtils' own drag swallowed its shortcuts.*
 17. Live checks that drag: every drag that should come to nothing is let go over the check's own window. *Caught: test pictures landed in the user's open app.*
+18. Capture text over a picture of text, a paused video and a QR code, with the user's own shortcut and from the menu. → The text line for line; the code's content; the corner says which. Over a plain area: "No text found", clipboard unchanged.
+19. Before handing steps to the user, read their stored shortcuts (`defaults read app.arautils.AraUtils`). *Caught: steps named defaults the user had replaced.*

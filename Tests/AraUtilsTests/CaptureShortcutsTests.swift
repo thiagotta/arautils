@@ -6,6 +6,7 @@ import Testing
 private let two = KeyCombo(keyCode: 19, modifiers: [.command, .shift])
 private let one = KeyCombo(keyCode: 18, modifiers: [.command, .shift])
 private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
+private let text = KeyCombo(keyCode: 19, modifiers: [.control, .command, .shift])
 
 @MainActor private final class Fixture {
     var registered: [KeyCombo: @MainActor () -> Void] = [:]
@@ -28,10 +29,11 @@ private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
         let f = Fixture()
         #expect(f.shortcuts.set(six, for: .area) && f.keys.isEmpty, "nothing before it starts")
         f.shortcuts.start(CaptureSettings.defaultShortcuts)
-        #expect(f.keys == [one, two])
+        #expect(f.keys == [one, two, text])
         f.registered[one]?()
         f.registered[two]?()
-        #expect(f.captured == [.fullScreen, .area])
+        f.registered[text]?()
+        #expect(f.captured == [.fullScreen, .area, .text])
         f.shortcuts.stop()
         #expect(f.keys.isEmpty)
     }
@@ -39,8 +41,8 @@ private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
     @Test func aRemovedOneIsLetGoAtOnce() {
         let f = Fixture()
         f.shortcuts.start(CaptureSettings.defaultShortcuts)
-        #expect(f.shortcuts.set(nil, for: .fullScreen) && f.keys == [two])
-        #expect(f.shortcuts.set(one, for: .fullScreen) && f.keys == [one, two])
+        #expect(f.shortcuts.set(nil, for: .fullScreen) && f.keys == [two, text])
+        #expect(f.shortcuts.set(one, for: .fullScreen) && f.keys == [one, two, text])
     }
 
     @Test func aRefusedOneKeepsTheOldOne() {
@@ -48,14 +50,14 @@ private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
         f.shortcuts.start(CaptureSettings.defaultShortcuts)
         f.occupied = [six]
         #expect(!f.shortcuts.set(six, for: .area))
-        #expect(f.keys == [one, two] && f.shortcuts.unavailable.isEmpty && f.shortcuts.shortcuts[.area] == two)
+        #expect(f.keys == [one, two, text] && f.shortcuts.unavailable.isEmpty && f.shortcuts.shortcuts[.area] == two)
     }
 
     @Test func whatMacOSRefusesAtTheStartIsNamedAndTheOtherWorks() {
         let f = Fixture()
         f.occupied = [two]
         f.shortcuts.start(CaptureSettings.defaultShortcuts)
-        #expect(f.keys == [one] && f.shortcuts.unavailable == [.area])
+        #expect(f.keys == [one, text] && f.shortcuts.unavailable == [.area])
     }
 
     @Test func recordingLetsGoOfBoth() {
@@ -64,7 +66,7 @@ private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
         f.shortcuts.setRecording(true)
         #expect(f.keys.isEmpty && f.shortcuts.unavailable.isEmpty)
         f.shortcuts.setRecording(false)
-        #expect(f.keys == [one, two])
+        #expect(f.keys == [one, two, text])
     }
 
     @Test func theMenuNamesTheKeys() {
@@ -78,8 +80,8 @@ private let six = KeyCombo(keyCode: 22, modifiers: [.command, .option])
     @Test func thePreviousAreaHasNoShortcutUntilOneIsChosen() {
         let f = Fixture()
         f.shortcuts.start(CaptureSettings.defaultShortcuts)
-        #expect(f.keys == [one, two])
-        #expect(f.shortcuts.set(six, for: .previousArea) && f.keys == [one, two, six])
+        #expect(f.keys == [one, two, text])
+        #expect(f.shortcuts.set(six, for: .previousArea) && f.keys == [one, two, text, six])
         f.registered[six]?()
         #expect(f.captured == [.previousArea])
     }

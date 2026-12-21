@@ -10,7 +10,9 @@ private func combo(_ code: UInt32, _ modifiers: Modifiers) -> KeyCombo { KeyComb
     @Test func startsWithTheDefaults() {
         let settings = CaptureSettings(reading: { _ in nil })
         #expect(settings == CaptureSettings())
-        #expect(settings.shortcuts == [.area: combo(19, [.command, .shift]), .fullScreen: combo(18, [.command, .shift])])
+        #expect(settings.shortcuts == [
+            .area: combo(19, [.command, .shift]), .fullScreen: combo(18, [.command, .shift]), .text: combo(19, [.control, .command, .shift]),
+        ])
         #expect(settings.destination == .copy && settings.folder == nil)
         #expect(settings.showsMagnifier && !settings.adjustsBeforeCapturing && settings.previousArea == nil)
     }
@@ -48,7 +50,7 @@ private func combo(_ code: UInt32, _ modifiers: Modifiers) -> KeyCombo { KeyComb
 
     @Test func neverTwoCapturesOnOneShortcut() {
         let stored: [String: Any] = ["capture.shortcut.area.keyCode": 18, "capture.shortcut.area.modifiers": 9]
-        #expect(CaptureSettings(reading: { stored[$0] }).shortcuts == [.area: combo(18, [.command, .shift])])
+        #expect(CaptureSettings(reading: { stored[$0] }).shortcuts == [.area: combo(18, [.command, .shift]), .text: combo(19, [.control, .command, .shift])])
     }
 
     @Test func shortcutRules() {

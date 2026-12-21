@@ -853,6 +853,7 @@ private extension CaptureKind {
         case .area: "Capture area"
         case .fullScreen: "Capture full screen"
         case .previousArea: "Capture previous area"
+        case .text: "Capture text"
         }
     }
 
@@ -861,6 +862,7 @@ private extension CaptureKind {
         case .area: "Drag over an area, or press Space and click a window."
         case .fullScreen: "The screen the pointer is on."
         case .previousArea: "The same area as last time, at once."
+        case .text: "Select an area to copy the text in it, or what a QR code says."
         }
     }
 }

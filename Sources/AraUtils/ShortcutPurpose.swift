@@ -7,7 +7,7 @@ import SwitcherCore
 enum ShortcutPurpose: Hashable, CaseIterable {
     case allWindows, activeApp, screen, captureArea, captureFullScreen, capturePreviousArea
     /// The modifiers held with the arrow keys to arrange windows; recorded with any arrow.
-    case layout
+    case layout, captureText
 
     init(_ scope: SwitcherScope) {
         self = switch scope {
@@ -22,6 +22,7 @@ enum ShortcutPurpose: Hashable, CaseIterable {
         case .area: .captureArea
         case .fullScreen: .captureFullScreen
         case .previousArea: .capturePreviousArea
+        case .text: .captureText
         }
     }
 
@@ -38,6 +39,7 @@ enum ShortcutPurpose: Hashable, CaseIterable {
         case .captureFullScreen: "capturing the full screen"
         case .capturePreviousArea: "capturing the previous area"
         case .layout: "arranging windows"
+        case .captureText: "capturing text"
         }
     }
 }

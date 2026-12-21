@@ -90,6 +90,7 @@ final class OverlayView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    static let textInstructions = "Select the text: drag over it, or press Space and click a window. Escape cancels."
     static let instructions = "Capture area. Drag to select, or move with the arrow keys and press Return at each corner. Space to choose a window, Escape to cancel."
     static let adjustingInstructions = "Adjust the selection. Arrow keys move it, Option and arrow keys change its size, Return captures."
 

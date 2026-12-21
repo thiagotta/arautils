@@ -13,7 +13,7 @@ Each step is one OpenSpec change with the usual `ux-design` gates and `qa-review
 | S2 | `capture-thumbnail` | Act on the capture from the small picture in the corner: drag it into an app, save, copy, show in Finder, delete | M | Done; seen in use except Mail, Messages and VoiceOver |
 | S3 | `capture-precision` | Hit the exact pixel: magnifier, adjust the selection with the pointer and keys, move it with Space, square, draw it by keyboard, repeat the last area | M | Done; seen in use except VoiceOver and two displays |
 | **Everyday** | | | | |
-| S4 | `capture-text` | Select an area and paste its text, or what a QR code says | S | |
+| S4 | `capture-text` | Select an area and paste its text, or what a QR code says | S | Done; seen in use except VoiceOver |
 | S5 | `capture-editor` | Crop, arrow, box, text, solid cover; undo, copy, save | XL | |
 | S6 | `capture-pin` | Keep a capture floating above other windows | S | |
 | **Advanced** | | | | |

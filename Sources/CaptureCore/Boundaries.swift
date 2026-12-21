@@ -44,6 +44,8 @@ public protocol ScreenReading: AnyObject, Sendable {
 /// What covers the displays while the user chooses.
 @MainActor
 public protocol CaptureOverlayPresenting: AnyObject {
+    /// What the coming session is for, before it covers the screen.
+    func prepare(for kind: CaptureKind)
     func cover(_ displays: [DisplaySnapshot])
     func show(_ pictures: [FrozenDisplay])
     func setMode(_ mode: CaptureMachine.Mode)
@@ -65,14 +67,30 @@ public protocol CaptureNoticePresenting: AnyObject {
 public protocol CaptureEncoding: Sendable {
     /// Cuts out these pixels, or takes all, and encodes them away from the main thread.
     func encode(_ picture: CapturedPicture, pixels: CGRect?) async -> EncodedCapture?
+    /// Only the small picture for the corner, without encoding.
+    func preview(_ picture: CapturedPicture, pixels: CGRect?) async -> CapturedPicture?
+}
+
+public extension CaptureEncoding {
+    func preview(_ picture: CapturedPicture, pixels: CGRect?) async -> CapturedPicture? {
+        await encode(picture, pixels: pixels)?.preview
+    }
 }
 
 @MainActor
 public protocol ClipboardWriting: AnyObject {
     /// The clipboard's change count after writing; nil when it did not take it.
     func write(png: Data) -> Int?
+    /// Plain text; the change count, or nil when it did not take it.
+    func write(text: String) -> Int?
     /// Empties it when nothing was copied since that change. Returns whether it did.
     func clear(ifUnchangedSince change: Int) -> Bool
+}
+
+public protocol CaptureReading: Sendable {
+    /// Reads text and codes in these pixels, or in all of it, away from the main thread. Nil when
+    /// reading failed.
+    func read(_ picture: CapturedPicture, pixels: CGRect?) async -> ReadText?
 }
 
 public protocol CaptureStoring: Sendable {
@@ -85,4 +103,8 @@ public protocol CaptureStoring: Sendable {
     func trash(_ path: String) async -> Bool
     /// Shows it selected in Finder, or its folder when it is gone.
     @MainActor func reveal(_ path: String)
+}
+
+public extension CaptureOverlayPresenting {
+    func prepare(for kind: CaptureKind) {}
 }

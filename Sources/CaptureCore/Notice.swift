@@ -14,6 +14,12 @@ public enum CaptureNotice: Equatable, Sendable {
     case previousAreaGone
     /// Delete from the corner found no file to move to the Trash.
     case notDeleted
+    case copiedText(lines: Int)
+    /// What a code says.
+    case copiedCode(String)
+    case noText
+    /// Vision failed or took too long.
+    case notRead
 
     /// What became of a capture that was to go to `destination`.
     public static func result(_ destination: CaptureDestination, copied: Bool, saved: Bool, folder: String) -> CaptureNotice {
@@ -32,7 +38,7 @@ public enum CaptureNotice: Equatable, Sendable {
 
     public var isProblem: Bool {
         switch self {
-        case .copied, .saved, .copiedAndSaved: false
+        case .copied, .saved, .copiedAndSaved, .copiedText, .copiedCode: false
         default: true
         }
     }
@@ -50,6 +56,10 @@ public enum CaptureNotice: Equatable, Sendable {
         case .captureFailed: "The screen could not be captured. Check Screen Recording under Permissions… in the menu."
         case .previousAreaGone: "The previous area was on a display that is not connected."
         case .notDeleted: "The file could not be moved to the Trash."
+        case .copiedText(let lines): lines == 1 ? "Copied 1 line of text" : "Copied \(lines) lines of text"
+        case .copiedCode(let content): "Copied: \(content)"
+        case .noText: "No text found in this area."
+        case .notRead: "The text could not be read."
         }
     }
 }
