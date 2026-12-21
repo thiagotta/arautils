@@ -57,6 +57,10 @@ public enum Tokens {
         public static var captureDim: NSColor { NSColor(white: 0, alpha: 0.25) }
         public static var captureEdge: NSColor { .white }
         public static var captureEdgeOutline: NSColor { .black }
+        /// The editor's checkerboard for room that is clear in the result: light in both appearances,
+        /// so every mark colour shows over it.
+        public static var editorClearA: NSColor { NSColor(white: 1, alpha: 1) }
+        public static var editorClearB: NSColor { NSColor(white: 0.88, alpha: 1) }
         /// Between the pixels in the magnifier.
         public static var captureGrid: NSColor { NSColor(white: 0, alpha: 0.15) }
         /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.

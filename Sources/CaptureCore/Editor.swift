@@ -164,6 +164,9 @@ public struct Editor {
     public private(set) var typing: TextRequest?
     /// Whether the document is as it was when last copied or saved, or opened.
     public var isUnchanged: Bool { document == delivered }
+    /// Where the pointer counts, in the capture's points: the window's room. Points beyond are held at
+    /// its edge. Marks reaching past the frame grow it up to here. None: no limit.
+    public var limit: CGRect?
 
     private let original: EditorDocument
     private var delivered: EditorDocument
@@ -211,13 +214,18 @@ public struct Editor {
         guard let selection, let index = document.marks.firstIndex(where: { $0.id == selection }) else { return }
         let styled = document.marks[index].kind.styled(color, size)
         guard styled != document.marks[index].kind else { return }
-        change { $0.marks[index].kind = styled }
+        let crop = grown(document.crop, by: styled)
+        change {
+            $0.marks[index].kind = styled
+            $0.crop = crop
+        }
     }
 
     // MARK: Pointer
 
     /// Points are on the whole capture, not the crop.
     public mutating func pointerDown(at point: CGPoint, clickCount: Int = 1) {
+        let point = held(point)
         draft = nil
         start = point
         switch tool {
@@ -246,6 +254,7 @@ public struct Editor {
 
     /// With `constrained` (Shift held), arrows keep to 45° steps and boxes and covers are square.
     public mutating func pointerDragged(to point: CGPoint, constrained: Bool = false) {
+        let point = held(point)
         guard let start else { return }
         if let moving {
             let delta = CGVector(dx: point.x - moving.from.x, dy: point.y - moving.from.y)
@@ -283,7 +292,8 @@ public struct Editor {
         }
         if let moving {
             pointerDragged(to: point)
-            let moved = document
+            var moved = document
+            if let index = moved.marks.firstIndex(where: { $0.id == moving.id }) { moved.crop = grown(moved.crop, by: moved.marks[index].kind) }
             document = moving.before
             if moved != document { change { $0 = moved } }
             return
@@ -334,7 +344,12 @@ public struct Editor {
                 change { $0.marks.remove(at: index) }
                 selection = nil
             } else if case .text(let old, _, _, _) = document.marks[index].kind, old != text {
-                change { $0.marks[index].kind = .text(text, at: request.at, color: request.color, size: request.size) }
+                let kind = MarkKind.text(text, at: request.at, color: request.color, size: request.size)
+                let crop = grown(document.crop, by: kind)
+                change {
+                    $0.marks[index].kind = kind
+                    $0.crop = crop
+                }
             }
             return
         }
@@ -421,7 +436,9 @@ public struct Editor {
         case .box(let rect, _, _):
             return rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? kind : nil
         case .cover(let rect, _):
-            return rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? .cover(rect, fill: fill(rect)) : nil
+            // Only the capture has anything to hide.
+            let rect = rect.intersection(CGRect(origin: .zero, size: document.size)).intersection(document.crop)
+            return !rect.isNull && rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? .cover(rect, fill: fill(rect)) : nil
         case .text:
             return kind
         }
@@ -430,8 +447,27 @@ public struct Editor {
     private mutating func add(_ kind: MarkKind) {
         let id = nextID
         nextID += 1
-        change { $0.marks.append(Mark(id: id, kind: kind)) }
+        let crop = grown(document.crop, by: kind)
+        change {
+            $0.marks.append(Mark(id: id, kind: kind))
+            $0.crop = crop
+        }
         selection = id
+    }
+
+    /// The frame taken out to hold a mark that reaches past it, no further than the limit.
+    /// Covers never grow it.
+    func grown(_ crop: CGRect, by kind: MarkKind) -> CGRect {
+        if case .cover = kind { return crop }
+        var reach = bounds(of: kind).integral
+        if let limit { reach = reach.intersection(limit.union(crop)) }
+        guard !reach.isNull, !crop.contains(reach) else { return crop }
+        return crop.union(reach)
+    }
+
+    private func held(_ point: CGPoint) -> CGPoint {
+        guard let limit else { return point }
+        return CGPoint(x: min(max(point.x, limit.minX), limit.maxX), y: min(max(point.y, limit.minY), limit.maxY))
     }
 
     private mutating func change(_ body: (inout EditorDocument) -> Void) {

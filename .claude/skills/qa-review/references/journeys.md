@@ -127,3 +127,4 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 21. Run the full capture live check, then the pin check alone: the same results. Checks post events from a private source with their own flags. *Caught: ⌃⌥⌘ left in the shared state turned clicks into right-clicks.*
 22. Click the picture, circle something with the pen, ⇧-underline, add a cover over text, ⌘Z, ⇧⌘Z, ⌘↩, paste. → The marks, nothing readable under the cover; the corner shows the result.
 23. In the editor, draw, then ⌘W. → It asks; Cancel keeps the marks; Don't Copy closes.
+24. In the editor, draw a pen line past the picture's edge, ⌘Z, again, ⌘↩, paste. → The picture grows with a checkerboard; ⌘Z takes line and room; the pasted room is clear.

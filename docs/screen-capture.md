@@ -90,6 +90,8 @@ The picture never takes the keyboard, and the app you were in stays active; clic
 | Text | T | click where the text goes, type, press Return |
 | Cover | B | drag over what nobody should see |
 
+Marks can go past the edge of the capture, up to the window's margin: the picture grows to hold them, and the new room is clear in the result (a checkerboard in the editor). Make the window bigger for more room; ⌘Z takes a mark and its room back together. Covers stay on the capture.
+
 Hold Shift to keep arrows to 45° steps and boxes square. Pick one of six colours and three sizes in the toolbar; they also change the selected mark. Delete removes the selected mark, ⌘Z and ⇧⌘Z undo and redo every step, also from the Edit menu. Escape drops what you are drawing or typing, then the selection, then closes the window.
 
 A **cover** is filled with the colour most common around it, so text on a page disappears into the page. It is not a blur: the pixels under it are gone from the result, which blur and pixelation do not guarantee.

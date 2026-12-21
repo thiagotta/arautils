@@ -847,6 +847,16 @@ extension LiveCheck {
         editors.choose(.cover, in: 0)
         await drag(CGPoint(x: 0.55, y: 0.55), CGPoint(x: 0.75, y: 0.7), in: 0)
         guard case .cover(let covered, let fill)? = editors.marks(of: 0).last else { return report(false, "Dragging with the cover adds a cover") }
+        // Past the bottom edge: a narrower window leaves room above and below the picture.
+        if let window = editors.windows.first, let before = editors.canvas(of: 0)?.size {
+            window.setContentSize(NSSize(width: window.contentLayoutRect.width * 0.7, height: window.contentLayoutRect.height))
+            await pause(0.2)
+            editors.choose(.pen, in: 0)
+            await drag(CGPoint(x: 0.3, y: 0.9), CGPoint(x: 0.5, y: 1.08), in: 0)
+            let after = editors.canvas(of: 0)?.size ?? .zero
+            print("  – frame \(Int(before.width)) × \(Int(before.height)) → \(Int(after.width)) × \(Int(after.height))")
+            report(after.height > before.height + 10 && after.width == before.width, "A pen line past the bottom edge makes the picture taller")
+        }
 
         pasteboard.clearContents()
         let change = pasteboard.changeCount
@@ -868,6 +878,9 @@ extension LiveCheck {
             }
             print("  – under the cover: \(colours.sorted().prefix(4)), fill \(Int(fill.red * 255)) \(Int(fill.green * 255)) \(Int(fill.blue * 255))")
             report(colours.count == 1, "Under the cover there is one colour and nothing of the screen")
+            let corner = bitmap.colorAt(x: 1, y: bitmap.pixelsHigh - 2)
+            print("  – result \(bitmap.pixelsWide) × \(bitmap.pixelsHigh), corner of the room alpha \(corner?.alphaComponent ?? -1)")
+            report(CGFloat(bitmap.pixelsHigh) > screen.frame.height * scale + 10 && corner?.alphaComponent == 0, "The result has the room, and it is clear")
         } else {
             report(false, "The clipboard holds a PNG")
         }

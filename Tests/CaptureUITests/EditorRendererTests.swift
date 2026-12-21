@@ -57,4 +57,15 @@ private func pixels(_ image: CGImage) -> [UInt8] {
         #expect(pixel(120, 100) == [255, 59, 48], "on the box's left edge, 60 points across and 50 down")
         #expect(pixel(150, 100) == [255, 255, 255], "inside it the page")
     }
+
+    @Test func roomPastTheCaptureIsClear() throws {
+        var document = EditorDocument(size: CGSize(width: 100, height: 60))
+        document.crop = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let result = try #require(EditorRenderer.result(document, image: page(), scale: 2))
+        #expect(result.width == 200 && result.height == 160)
+        let bytes = pixels(result)
+        // Top left is the page; bottom left, in the room, is clear.
+        #expect(bytes[3] == 255 && bytes[0] == 255)
+        #expect(bytes[(159 * 200) * 4 + 3] == 0)
+    }
 }

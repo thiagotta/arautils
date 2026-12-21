@@ -46,7 +46,7 @@ public final class CaptureEditorController: CaptureEditing {
     public func canvas(of index: Int) -> (frame: CGRect, size: CGSize)? {
         guard open.indices.contains(index) else { return nil }
         let controller = open[index], canvas = controller.canvas
-        return (controller.window.convertToScreen(canvas.convert(canvas.bounds, to: nil)), controller.editor.document.crop.size)
+        return (controller.window.convertToScreen(canvas.convert(canvas.frameInView, to: nil)), controller.editor.document.crop.size)
     }
     /// For live checks: the marks in an editor.
     public func marks(of index: Int) -> [MarkKind] { open.indices.contains(index) ? open[index].editor.document.marks.map(\.kind) : [] }
@@ -109,6 +109,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegat
         window.delegate = self
         window.collectionBehavior = [.fullScreenPrimary]
         container.canvas = canvas
+        container.addSubview(container.shadowView)
         container.addSubview(canvas)
         window.contentView = container
         canvas.controller = self
@@ -141,7 +142,11 @@ final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegat
     func update(_ change: (inout Editor) -> Void) {
         let crop = editor.document.crop
         change(&editor)
-        if editor.document.crop != crop { container.needsLayout = true }
+        if editor.document.crop != crop {
+            // Grown for a mark: the picture keeps its place if it can.
+            container.keepPlace = editor.document.crop.contains(crop)
+            container.needsLayout = true
+        }
         refresh()
     }
 
@@ -410,18 +415,41 @@ extension EditorTool {
 /// The window's background, which keeps the canvas fitted and centred.
 final class EditorContainer: NSView {
     weak var canvas: EditorCanvas?
+    /// Set when the frame grew: keep the picture where it is while the frame still fits.
+    var keepPlace = false
+    /// The frame's shadow, drawn by Core Animation behind the canvas: blurring it on every drawing
+    /// of the canvas costs time.
+    let shadowView: NSView = {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.shadowOpacity = 0.25
+        view.layer?.shadowRadius = 6
+        view.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        return view
+    }()
 
     override func layout() {
         super.layout()
+        defer { keepPlace = false }
         guard let canvas else { return }
-        let size = canvas.editor?.document.crop.size ?? .zero
-        guard size.width > 0, size.height > 0 else { return }
-        let room = bounds.insetBy(dx: Tokens.Space.lg, dy: Tokens.Space.lg)
-        let zoom = min(1, room.width / size.width, room.height / size.height)
-        let fitted = NSSize(width: (size.width * zoom).rounded(), height: (size.height * zoom).rounded())
-        canvas.frame = NSRect(x: (bounds.midX - fitted.width / 2).rounded(), y: (bounds.midY - fitted.height / 2).rounded(), width: fitted.width, height: fitted.height)
-        canvas.zoom = zoom
+        // The canvas takes the whole window, so that marks can go past the picture.
+        canvas.frame = bounds
+        let crop = canvas.editor?.document.crop ?? .zero
+        guard crop.width > 0, crop.height > 0 else { return }
+        defer {
+            shadowView.frame = canvas.frameInView
+            shadowView.layer?.shadowPath = CGPath(rect: shadowView.bounds, transform: nil)
+        }
+        if keepPlace, canvas.room.contains(canvas.frameInView) { return canvas.needsDisplay = true }
+        let room = canvas.room
+        let zoom = min(1, room.width / crop.width, room.height / crop.height)
+        let fitted = NSSize(width: (crop.width * zoom).rounded(), height: (crop.height * zoom).rounded())
+        // Flipped: y down.
+        let corner = NSPoint(x: (bounds.midX - fitted.width / 2).rounded(), y: (bounds.midY - fitted.height / 2).rounded())
+        canvas.place(origin: NSPoint(x: corner.x - crop.minX * zoom, y: corner.y - crop.minY * zoom), zoom: zoom)
     }
+
+    override var isFlipped: Bool { true }
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
@@ -432,17 +460,14 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     private let image: CGImage
     var editor: Editor?
     weak var controller: EditorWindowController?
-    var zoom: CGFloat = 1 { didSet { if zoom != oldValue { needsDisplay = true; placeField() } } }
+    /// Where the capture's point (0, 0) is in the view, and its points per capture point.
+    private(set) var origin = NSPoint.zero
+    private(set) var zoom: CGFloat = 1
     private var field: NSTextField?
 
     init(image: CGImage) {
         self.image = image
         super.init(frame: .zero)
-        wantsLayer = true
-        shadow = NSShadow()
-        layer?.shadowOpacity = 0.25
-        layer?.shadowRadius = 6
-        layer?.shadowOffset = CGSize(width: 0, height: -2)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
     }
@@ -456,9 +481,39 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     private var crop: CGRect { editor?.document.crop ?? .zero }
 
+    func place(origin: NSPoint, zoom: CGFloat) {
+        self.origin = origin
+        self.zoom = zoom
+        needsDisplay = true
+        placeField()
+    }
+
     /// From the view to the whole capture's points.
-    func document(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x / zoom + crop.minX, y: point.y / zoom + crop.minY) }
-    func view(_ point: CGPoint) -> NSPoint { NSPoint(x: (point.x - crop.minX) * zoom, y: (point.y - crop.minY) * zoom) }
+    func document(_ point: NSPoint) -> CGPoint { CGPoint(x: (point.x - origin.x) / zoom, y: (point.y - origin.y) / zoom) }
+    func view(_ point: CGPoint) -> NSPoint { NSPoint(x: origin.x + point.x * zoom, y: origin.y + point.y * zoom) }
+    /// The picture's frame in the view.
+    var frameInView: NSRect { NSRect(origin: view(crop.origin), size: NSSize(width: crop.width * zoom, height: crop.height * zoom)) }
+    /// Where the picture and its marks may be: the window less its margin.
+    var room: NSRect { bounds.insetBy(dx: Tokens.Space.lg, dy: Tokens.Space.lg) }
+    /// The room in the capture's points, for the editor's limit.
+    private var limit: CGRect {
+        let corner = document(room.origin)
+        return CGRect(origin: corner, size: CGSize(width: room.width / zoom, height: room.height / zoom))
+    }
+
+    /// Light squares, meaning "clear in the result".
+    private static let clear: NSColor = {
+        let side = 8
+        let image = NSImage(size: NSSize(width: side * 2, height: side * 2), flipped: false) { rect in
+            Tokens.Color.editorClearA.setFill()
+            rect.fill()
+            Tokens.Color.editorClearB.setFill()
+            NSRect(x: 0, y: 0, width: side, height: side).fill()
+            NSRect(x: side, y: side, width: side, height: side).fill()
+            return true
+        }
+        return NSColor(patternImage: image)
+    }()
 
     override func draw(_ dirtyRect: NSRect) {
         let span = PerfSpan("capture.editDraw")
@@ -470,14 +525,24 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     private func drawCanvas() {
         guard let editor, let context = NSGraphicsContext.current?.cgContext else { return }
+        let frame = frameInView
+        // Where the frame goes past the capture, the clear room shows.
+        if !CGRect(origin: .zero, size: editor.document.size).contains(crop) {
+            Self.clear.setFill()
+            frame.fill()
+        }
         context.saveGState()
         context.interpolationQuality = zoom == 1 ? .none : .high
-        context.clip(to: bounds)
+        context.clip(to: frame)
+        context.translateBy(x: origin.x, y: origin.y)
         context.scaleBy(x: zoom, y: zoom)
-        context.translateBy(x: -crop.minX, y: -crop.minY)
-        var draft: MarkKind?
-        if case .mark(let kind) = editor.draft { draft = kind }
-        EditorRenderer.draw(editor.document, image: image, in: context, draft: draft, hiding: editor.typing?.editing)
+        EditorRenderer.draw(editor.document, image: image, in: context, hiding: editor.typing?.editing)
+        context.restoreGState()
+        // What is being drawn may go past the frame, up to the room's edge.
+        context.saveGState()
+        context.translateBy(x: origin.x, y: origin.y)
+        context.scaleBy(x: zoom, y: zoom)
+        if case .mark(let kind) = editor.draft { EditorRenderer.draw(kind, in: context) }
         if let selection = editor.selection, let mark = editor.document.marks.first(where: { $0.id == selection }) {
             let outline = editor.bounds(of: mark.kind).insetBy(dx: -3, dy: -3)
             context.setStrokeColor(NSColor.controlAccentColor.cgColor)
@@ -524,7 +589,11 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         window?.makeFirstResponder(self)
         controller?.commitTyping()
         let point = document(convert(event.locationInWindow, from: nil))
-        controller?.update { $0.pointerDown(at: point, clickCount: event.clickCount) }
+        let limit = limit
+        controller?.update {
+            $0.limit = limit
+            $0.pointerDown(at: point, clickCount: event.clickCount)
+        }
     }
 
     /// For live checks: how long each drawing of the canvas took, in seconds.
@@ -655,7 +724,7 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
 extension CaptureFixtures {
     /// An editor window for the snapshot gallery, with marks of every kind; not on screen.
-    public static func editor(crop: Bool = false, selected: Bool = true, typing: Bool = false, cropping: Bool = false) -> NSWindow? {
+    public static func editor(crop: Bool = false, selected: Bool = true, typing: Bool = false, cropping: Bool = false, grown: Bool = false) -> NSWindow? {
         guard let screen = screen(dark: false), let cut = screen.cropping(to: CGRect(x: 160, y: 200, width: 1200, height: 760)) else { return nil }
         let request = PinRequest(picture: CapturedPicture(image: cut, scale: 2), png: Data(), frame: nil, display: display)
         let controller = EditorWindowController(request)
@@ -687,6 +756,15 @@ extension CaptureFixtures {
             editor.pointerUp(at: CGPoint(x: 405, y: 55))
             editor.pointerDown(at: CGPoint(x: 60, y: 300))
             editor.pointerUp(at: CGPoint(x: 220, y: 302), constrained: true)
+            if grown {
+                // A note to the right of the capture, underlined past its bottom edge.
+                editor.choose(.text)
+                editor.pointerDown(at: CGPoint(x: 560, y: 340))
+                editor.finishTyping("Not this one")
+                editor.choose(.pen)
+                editor.pointerDown(at: CGPoint(x: 555, y: 372))
+                editor.pointerUp(at: CGPoint(x: 700, y: 374), constrained: true)
+            }
             editor.choose(.arrow)
             if selected {
                 editor.choose(.select)

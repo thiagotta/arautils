@@ -190,8 +190,9 @@ enum SnapshotRunner {
             for (name, crop, selected, typing, cropping) in [
                 ("editor", false, true, false, false), ("editor-cropped", true, false, false, false),
                 ("editor-cropping", false, false, false, true), ("editor-typing", false, false, true, false),
+                ("editor-grown", false, false, false, false),
             ] {
-                guard let window = CaptureFixtures.editor(crop: crop, selected: selected, typing: typing, cropping: cropping),
+                guard let window = CaptureFixtures.editor(crop: crop, selected: selected, typing: typing, cropping: cropping, grown: name == "editor-grown"),
                       let frame = window.contentView?.superview else { continue }
                 window.appearance = appearance
                 frame.layoutSubtreeIfNeeded()

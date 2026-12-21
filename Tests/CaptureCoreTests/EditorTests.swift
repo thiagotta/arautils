@@ -187,4 +187,42 @@ private extension Editor {
         e.pointerUp(at: CGPoint(x: 201, y: 201))
         #expect(e.document.marks.count == 2, "a dot is not a line")
     }
+
+    @Test func marksPastTheEdgeGrowTheFrameUpToTheLimit() {
+        var e = editor()
+        let full = e.document.crop
+        e.limit = full.insetBy(dx: -40, dy: -40)
+        e.pointerDown(at: CGPoint(x: 20, y: full.maxY - 10))
+        e.pointerDragged(to: CGPoint(x: 120, y: full.maxY + 12))
+        e.pointerUp(at: CGPoint(x: 200, y: full.maxY + 500))
+        guard case .pen(let points, _, _)? = e.document.marks.last?.kind else { Issue.record("no pen line"); return }
+        #expect(points.last == CGPoint(x: 200, y: full.maxY + 40), "held at the limit")
+        #expect(e.document.crop.minY == full.minY && e.document.crop.maxY == full.maxY + 40 && e.document.crop.width == full.width)
+        e.undo()
+        #expect(e.document.crop == full && e.document.marks.isEmpty, "the room goes with the mark")
+        e.redo()
+        #expect(e.document.crop.maxY == full.maxY + 40, "no further than the limit")
+    }
+
+    @Test func coversStayOnTheCaptureAndMovesGrowTheFrame() {
+        var e = editor()
+        let full = e.document.crop
+        e.choose(.cover)
+        e.pointerDown(at: CGPoint(x: full.maxX - 20, y: 10))
+        e.pointerUp(at: CGPoint(x: full.maxX + 30, y: 40))
+        #expect(e.document.crop == full)
+        guard case .cover(let rect, _)? = e.document.marks.last?.kind else { Issue.record("no cover"); return }
+        #expect(rect.maxX == full.maxX && rect.width == 20)
+        e.choose(.box)
+        e.pointerDown(at: CGPoint(x: 10, y: 60))
+        e.pointerUp(at: CGPoint(x: 50, y: 100))
+        e.choose(.select)
+        e.pointerDown(at: CGPoint(x: 10, y: 80))
+        e.pointerUp(at: CGPoint(x: -30, y: 80))
+        #expect(e.document.crop.minX == -32 && e.document.crop.maxX == full.maxX)
+        e.choose(.crop)
+        e.pointerDown(at: CGPoint(x: -100, y: 50))
+        e.pointerUp(at: CGPoint(x: 60, y: 110))
+        #expect(e.document.crop == CGRect(x: -32, y: 50, width: 92, height: 60), "a crop keeps to the grown frame")
+    }
 }

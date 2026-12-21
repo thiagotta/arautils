@@ -61,6 +61,7 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Capture dimming (`captureDim`) | black at 25%, in both appearances |
 | Capture edge (`captureEdge`, `captureEdgeOutline`) | white, 1 pt (2 pt under Increase Contrast), with a black hairline outside |
 | Magnifier grid (`captureGrid`) | black at 15% |
+| Clear room in the editor (`editorClearA`, `editorClearB`) | checkerboard of 8-pt squares, white and 88% white, in both appearances |
 
 ### Motion
 
