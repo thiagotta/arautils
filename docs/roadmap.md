@@ -41,7 +41,9 @@ In the spirit of Shottr: instant capture, precise selection, quick annotation, n
 | 9 | `capture-area` | Capture an area, a window or the full screen on a frozen screen; copy, save or both; its own page in the settings | Done; seen in use except VoiceOver and two displays |
 | 10 | `capture-precision` | Magnifier, selecting and adjusting by keys, Space to move, square and from the centre, capture the previous area | Done; seen in use except VoiceOver and two displays |
 | 11 | `capture-thumbnail` | Act on a capture from its picture in the corner: drag it out, copy, save, show in Finder, delete | Done; seen in use except Mail, Messages and VoiceOver |
-| 12 | `capture-text` | Copy the text in an area, or what a QR code says, read on the Mac | Done; seen in use except VoiceOver |
+| 12a | `capture-text` | Copy the text in an area, or what a QR code says, read on the Mac | Done; seen in use except VoiceOver |
+| 12b | `capture-pin` | Keep a capture above other windows, where it was taken; move, resize, copy, close | Done |
+| 12c | `capture-editor` | Pen, crop, arrow, box, text and solid cover on a capture; undo; copy, save, pin | Done |
 
 ## Cross-cutting
 

@@ -23,6 +23,10 @@ public final class CaptureCoordinator {
     private let clipboard: ClipboardWriting
     private let store: CaptureStoring
     private let reader: CaptureReading?
+    /// Where pinned captures go; none in tests that do not pin.
+    public weak var pins: CapturePinning?
+    /// Where captures are edited.
+    public weak var editor: CaptureEditing?
     private let timing: Timing
     private let now: () -> Date
 
@@ -114,7 +118,7 @@ public final class CaptureCoordinator {
     // MARK: The picture in the corner
 
     private struct Shown {
-        let png: Data, preview: CapturedPicture, date: Date, display: DisplaySnapshot, folder: String?
+        let png: Data, preview: CapturedPicture, picture: CapturedPicture, frame: CGRect?, date: Date, display: DisplaySnapshot, folder: String?
         var change: Int?, path: String?
 
         var thumbnail: Thumbnail {
@@ -155,8 +159,29 @@ public final class CaptureCoordinator {
             acting = Task {
                 if await !store.trash(path) { report(.notDeleted, nil, capture.display) }
             }
+        case .pin:
+            removePicture()
+            pins?.pin(PinRequest(picture: capture.picture, png: capture.png, frame: capture.frame, display: capture.display))
         case .close:
             removePicture()
+        }
+    }
+
+    /// The picture was clicked: the capture goes to the editor.
+    public func edit() {
+        guard let capture = shown else { return }
+        Log.capture.info("Capture in the corner: edit")
+        removePicture()
+        editor?.edit(PinRequest(picture: capture.picture, png: capture.png, frame: capture.frame, display: capture.display))
+    }
+
+    /// An edited capture, delivered as a new one that is copied, with its picture in the corner.
+    public func deliverEdited(_ picture: CapturedPicture, display: DisplaySnapshot) {
+        let before = delivery, folder = self.folder, date = now()
+        delivery = Task {
+            await before?.value
+            guard let encoded = await encoder.encode(picture, pixels: nil) else { return report(.captureFailed, nil, display) }
+            await hand(over: encoded, to: .copy, in: folder, at: date, from: display, frame: nil)
         }
     }
 
@@ -285,7 +310,7 @@ public final class CaptureCoordinator {
             await before?.value
             let encoded = await encode(target, alone: alone, frozen: frozen)
             if let encoded {
-                await hand(over: encoded, to: destination, in: folder, at: date, from: target.display)
+                await hand(over: encoded, to: destination, in: folder, at: date, from: target.display, frame: Self.frame(of: target))
             } else {
                 report(.captureFailed, nil, target.display)
             }
@@ -339,15 +364,28 @@ public final class CaptureCoordinator {
         report(notice, notice.isProblem ? nil : await preview, target.display)
     }
 
+    /// Where the target was on screen; nil for a whole display.
+    private static func frame(of target: CaptureTarget) -> CGRect? {
+        switch target {
+        case .area(let area, _): area
+        case .window(let window, _): window.frame
+        case .display: nil
+        }
+    }
+
     private func hand(
-        over capture: EncodedCapture, to destination: CaptureDestination, in folder: String?, at date: Date, from display: DisplaySnapshot
+        over capture: EncodedCapture, to destination: CaptureDestination, in folder: String?, at date: Date, from display: DisplaySnapshot,
+        frame: CGRect?
     ) async {
         var change = destination.copies ? clipboard.write(png: capture.png) : nil
         let path = destination.saves ? await store.save(capture.png, at: date, in: folder) : nil
         if !destination.copies, path == nil { change = clipboard.write(png: capture.png) }
         let notice = CaptureNotice.result(destination, copied: change != nil, saved: path != nil, folder: store.name(of: folder))
         guard !notice.isProblem else { return report(notice, nil, display) }
-        shown = Shown(png: capture.png, preview: capture.preview, date: date, display: display, folder: folder, change: change, path: path)
+        shown = Shown(
+            png: capture.png, preview: capture.preview, picture: capture.picture, frame: frame, date: date, display: display, folder: folder,
+            change: change, path: path
+        )
         report(notice, capture.preview, display, thumbnail: shown?.thumbnail)
     }
 

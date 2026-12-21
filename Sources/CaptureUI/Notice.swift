@@ -13,6 +13,7 @@ final class NoticeView: NSView {
     var onAction: ((ThumbnailAction) -> Void)?
     var onDropped: (() -> Void)?
     var onDragging: ((Bool) -> Void)?
+    var onEdit: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     var setPointer: ((NSCursor) -> Void)?
 
@@ -72,6 +73,7 @@ final class NoticeView: NSView {
                 )
                 view.onDropped = { [weak self] in self?.onDropped?() }
                 view.onDragging = { [weak self] in self?.onDragging?($0) }
+                view.onClick = { [weak self] in self?.onEdit?() }
                 background.contentView.addSubview(view)
                 self.preview = view
                 size.height = view.frame.maxY + padding
@@ -150,6 +152,7 @@ extension ThumbnailAction {
         case .copy: "doc.on.doc"
         case .save: "square.and.arrow.down"
         case .showInFinder: "folder"
+        case .pin: "pin"
         case .delete: "trash"
         case .close: "xmark"
         }
@@ -212,6 +215,9 @@ private final class PreviewView: NSView, NSDraggingSource {
     private let thumbnail: Thumbnail?
     var onDropped: (() -> Void)?
     var onDragging: ((Bool) -> Void)?
+    /// Pressed and let go without dragging.
+    var onClick: (() -> Void)?
+    private var dragged = false
 
     init(_ image: CGImage, thumbnail: Thumbnail?) {
         self.image = image
@@ -238,8 +244,15 @@ private final class PreviewView: NSView, NSDraggingSource {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { thumbnail != nil }
 
+    override func mouseDown(with event: NSEvent) { dragged = false }
+
+    override func mouseUp(with event: NSEvent) {
+        if !dragged, thumbnail != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+
     override func mouseDragged(with event: NSEvent) {
-        guard let thumbnail else { return }
+        guard let thumbnail, !dragged else { return }
+        dragged = true
         let writer: NSPasteboardWriting = thumbnail.path.map { NSURL(fileURLWithPath: $0) } ?? CapturePromise(thumbnail)
         let item = NSDraggingItem(pasteboardWriter: writer)
         item.setDraggingFrame(bounds, contents: NSImage(cgImage: image, size: bounds.size))
@@ -309,6 +322,8 @@ public final class CaptureNoticeController: CaptureNoticePresenting {
 
     public var onAction: ((ThumbnailAction) -> Void)?
     public var onDropped: (() -> Void)?
+    /// The picture was clicked.
+    public var onEdit: (() -> Void)?
     /// A drag of the picture began (true) or ended. AraUtils' own shortcuts need help meanwhile.
     public var onDragging: (Bool) -> Void = { _ in }
     /// The picture went by itself, after its time.
@@ -344,6 +359,7 @@ public final class CaptureNoticeController: CaptureNoticePresenting {
         panel.contentView = view
         view.onAction = { [weak self] in self?.onAction?($0) }
         view.onDropped = { [weak self] in self?.onDropped?() }
+        view.onEdit = { [weak self] in self?.onEdit?() }
         view.onDragging = { [weak self] dragging in
             guard let self else { return }
             // It stays while dragged, and after a cancelled drag as after the pointer left.
@@ -410,6 +426,7 @@ extension CaptureNoticeController {
     public func connect(to coordinator: CaptureCoordinator) {
         onAction = { [weak coordinator] in coordinator?.act($0) }
         onDropped = { [weak coordinator] in coordinator?.dropped() }
+        onEdit = { [weak coordinator] in coordinator?.edit() }
         onGone = { [weak coordinator] in coordinator?.gone() }
     }
 }

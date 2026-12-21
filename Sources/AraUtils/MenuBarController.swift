@@ -38,6 +38,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let showPermissions: () -> Void
     private let showAbout: () -> Void
     private var subscription: AnyCancellable?
+    /// How many captures are pinned, and a way to close them all.
+    var pinCount: () -> Int = { 0 }
+    var closeAllPins: () -> Void = {}
 
     init(
         permissions: Permissions, status: SetupStatus, settings: SettingsStore,
@@ -109,6 +112,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if settings.capture.previousArea == nil { previous.action = nil }
         menu.addItem(previous)
         menu.addItem(item("Capture Text", #selector(captureText), shortcut: settings.capture.shortcuts[.text]))
+        if pinCount() > 0 { menu.addItem(item("Close All Pins", #selector(closePins))) }
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(item("Permissions…", #selector(openPermissions)))
@@ -135,6 +139,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func capturePreviousArea() { capture(.previousArea) }
     @objc private func captureText() { capture(.text) }
+    @objc private func closePins() { closeAllPins() }
 
     @objc private func openSearch() { search() }
 
@@ -191,11 +196,20 @@ enum MainMenu {
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Quit AraUtils", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z").keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")
 
         let main = NSMenu()
-        for menu in [app, window] {
+        for menu in [app, edit, window] {
             let item = main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "")
             item.submenu = menu
         }

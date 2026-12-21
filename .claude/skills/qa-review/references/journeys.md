@@ -123,3 +123,7 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 17. Live checks that drag: every drag that should come to nothing is let go over the check's own window. *Caught: test pictures landed in the user's open app.*
 18. Capture text over a picture of text, a paused video and a QR code, with the user's own shortcut and from the menu. → The text line for line; the code's content; the corner says which. Over a plain area: "No text found", clipboard unchanged.
 19. Before handing steps to the user, read their stored shortcuts (`defaults read app.arautils.AraUtils`). *Caught: steps named defaults the user had replaced.*
+20. Pin a capture, click it, press ⌘C, Escape. → The capture on the clipboard; the pin gone; the app in front stays in front. Live checks send these keys to AraUtils' own process only. *Caught: posted system-wide, Escape went to the app in front.*
+21. Run the full capture live check, then the pin check alone: the same results. Checks post events from a private source with their own flags. *Caught: ⌃⌥⌘ left in the shared state turned clicks into right-clicks.*
+22. Click the picture, circle something with the pen, ⇧-underline, add a cover over text, ⌘Z, ⇧⌘Z, ⌘↩, paste. → The marks, nothing readable under the cover; the corner shows the result.
+23. In the editor, draw, then ⌘W. → It asks; Cancel keeps the marks; Don't Copy closes.

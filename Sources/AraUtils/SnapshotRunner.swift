@@ -186,6 +186,31 @@ enum SnapshotRunner {
                 let url = directory.appendingPathComponent("notice-\(name)-\(suffix).png")
                 count(write(canvas, appearance: appearance, to: url), url)
             }
+            // The editor window with its toolbar, drawn off screen.
+            for (name, crop, selected, typing, cropping) in [
+                ("editor", false, true, false, false), ("editor-cropped", true, false, false, false),
+                ("editor-cropping", false, false, false, true), ("editor-typing", false, false, true, false),
+            ] {
+                guard let window = CaptureFixtures.editor(crop: crop, selected: selected, typing: typing, cropping: cropping),
+                      let frame = window.contentView?.superview else { continue }
+                window.appearance = appearance
+                frame.layoutSubtreeIfNeeded()
+                frame.display()
+                let url = directory.appendingPathComponent("\(name)-\(suffix).png")
+                let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)
+                bitmap.map { frame.cacheDisplay(in: frame.bounds, to: $0) }
+                count(bitmap?.representation(using: .png, properties: [:]).map { (try? $0.write(to: url)) != nil } ?? false, url)
+            }
+            // Pins: the user's pixels, with an outline and a close button that do not change with the
+            // appearance; drawn on both backdrops all the same.
+            for (name, size, hovered) in [("pin", CGSize(width: 300, height: 180), false), ("pin-hovered", CGSize(width: 300, height: 180), true), ("pin-small", CGSize(width: 60, height: 40), true)] {
+                guard let view = CaptureFixtures.pin(size: size, hovered: hovered) else { continue }
+                let canvas = BackdropView(frame: NSRect(x: 0, y: 0, width: view.frame.width + 48, height: view.frame.height + 48))
+                view.setFrameOrigin(NSPoint(x: 24, y: 24))
+                canvas.addSubview(view)
+                let url = directory.appendingPathComponent("\(name)-\(suffix).png")
+                count(write(canvas, appearance: appearance, to: url), url)
+            }
         }
         return expected
     }

@@ -18,10 +18,13 @@ public struct EncodedCapture: Sendable {
     public let png: Data
     /// Small, for the confirmation, with its size in points.
     public let preview: CapturedPicture
+    /// The capture itself, at full size, for pinning and editing.
+    public let picture: CapturedPicture
 
-    public init(png: Data, preview: CapturedPicture) {
+    public init(png: Data, preview: CapturedPicture, picture: CapturedPicture? = nil) {
         self.png = png
         self.preview = preview
+        self.picture = picture ?? preview
     }
 }
 
@@ -62,6 +65,34 @@ public protocol CaptureNoticePresenting: AnyObject {
     func show(_ notice: CaptureNotice, preview: CapturedPicture?, on display: DisplaySnapshot?, thumbnail: Thumbnail?)
     /// Returns whether one was showing, which may still be on the screen for a moment.
     func dismiss() -> Bool
+}
+
+/// What is needed to pin or edit a capture.
+public struct PinRequest: Sendable {
+    public let picture: CapturedPicture
+    public let png: Data
+    /// Where it was on screen, in global points from the top left; nil for a whole display.
+    public let frame: CGRect?
+    public let display: DisplaySnapshot
+
+    public init(picture: CapturedPicture, png: Data, frame: CGRect?, display: DisplaySnapshot) {
+        self.picture = picture
+        self.png = png
+        self.frame = frame
+        self.display = display
+    }
+}
+
+/// Keeps captures above other windows.
+@MainActor
+public protocol CapturePinning: AnyObject {
+    func pin(_ request: PinRequest)
+}
+
+/// Opens captures for marking up.
+@MainActor
+public protocol CaptureEditing: AnyObject {
+    func edit(_ request: PinRequest)
 }
 
 public protocol CaptureEncoding: Sendable {

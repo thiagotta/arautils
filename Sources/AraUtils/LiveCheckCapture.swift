@@ -18,6 +18,11 @@ extension LiveCheck {
         if CommandLine.arguments.contains("precision") { return await checkPrecision() }
         if CommandLine.arguments.contains("thumbnail") { return await checkThumbnail() }
         if CommandLine.arguments.contains("text") { return await checkText() }
+        if CommandLine.arguments.contains("pin") { return await checkPin() }
+        if CommandLine.arguments.contains("editor") { return await checkEditor() }
+        // First: later checks leave AraUtils the active app, and a pin's keys are checked as in use,
+        // with another app in front.
+        await checkPin()
         await checkFreezing()
         await checkClearOverlay()
         await checkOpenMenu()
@@ -25,6 +30,7 @@ extension LiveCheck {
         await checkPrecision()
         await checkThumbnail()
         await checkText()
+        await checkEditor()
         await checkCoveredWindow()
     }
 
@@ -576,8 +582,9 @@ extension LiveCheck {
         let hotkey = HotkeyCenter.shared.register(combo) { _ in fired.append(now()) }
         await drag(to: aside)
         let pressed = now()
+        let ownKeys = CGEventSource(stateID: .privateState)
         for down in [true, false] {
-            let key = CGEvent(keyboardEventSource: events, virtualKey: 105, keyDown: down)
+            let key = CGEvent(keyboardEventSource: ownKeys, virtualKey: 105, keyDown: down)
             key?.flags = [.maskControl, .maskAlternate, .maskCommand]
             key?.post(tap: .cghidEventTap)
         }
@@ -612,6 +619,271 @@ extension LiveCheck {
         report(arrived && files(dropped).first?.hasPrefix("Screenshot ") == true, "Dropped, it arrives as a file named like a capture", now() - released)
         report(files(folder).isEmpty, "Nothing is written anywhere else")
         report(await wait { notices.frame == nil }, "After the drop the picture goes")
+    }
+
+    /// Pins a capture from the corner's button and lives with it: clicks, scrolls and keys go only to
+    /// the pin and the corner.
+    private static func checkPin() async {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        func front() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        let pasteboard = NSPasteboard(name: .init("app.arautils.livecheck.pin"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        let controller = CaptureOverlayController(), notices = CaptureNoticeController(), pins = PinController()
+        let coordinator = CaptureCoordinator(
+            screen: SystemScreen(), overlay: controller, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(pasteboard),
+            store: CaptureStore(standard: FileManager.default.temporaryDirectory)
+        )
+        coordinator.pins = pins
+        let copies = Clipboard(pasteboard)
+        pins.onCopy = { _ = copies.write(png: $0) }
+        pins.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        controller.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        controller.connect(to: coordinator)
+        notices.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        notices.connect(to: coordinator)
+        defer {
+            pins.closeAll()
+            _ = notices.dismiss()
+        }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+            return condition()
+        }
+        guard let display = ScreenFreezer.displays().first, let screen = NSScreen.screens.first else { return }
+        let height = screen.frame.height
+        func global(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x, y: height - point.y) }
+        // A source of its own, with no modifiers: the system's shared one carries whatever modifiers
+        // other posted events left behind, and a ⌃-click is a right click.
+        let events = CGEventSource(stateID: .privateState)
+        func post(_ type: CGEventType, at point: CGPoint) {
+            let event = CGEvent(mouseEventSource: events, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.flags = []
+            event?.post(tap: .cghidEventTap)
+        }
+        // To AraUtils alone: keys posted to the system go to the app in front when the pin does not
+        // get them. Whether the system routes them to the pin is a check by hand.
+        let pid = ProcessInfo.processInfo.processIdentifier
+        func key(_ code: CGKeyCode, command: Bool = false) {
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: events, virtualKey: code, keyDown: down)
+                event?.flags = command ? .maskCommand : []
+                event?.postToPid(pid)
+            }
+        }
+        let pointerBefore = CGEvent(source: nil)?.location ?? .zero
+        defer { CGWarpMouseCursorPosition(pointerBefore); CGAssociateMouseAndMouseCursorPosition(1) }
+        CGWarpMouseCursorPosition(CGPoint(x: screen.frame.midX, y: height / 2 - 200))
+        let area = CGRect(x: display.frame.midX, y: display.frame.midY, width: 160, height: 100)
+        func captureAndPin() async -> Bool {
+            coordinator.trigger(.area)
+            _ = await wait { controller.isUp }
+            await pause(0.3)
+            coordinator.pointerDown(at: area.origin, display: display.id)
+            coordinator.pointerMoved(to: CGPoint(x: area.maxX, y: area.maxY))
+            coordinator.pointerUp(at: CGPoint(x: area.maxX, y: area.maxY))
+            await coordinator.settle()
+            guard await wait({ notices.frame != nil }), let button = notices.frame(of: .pin) else { return false }
+            let point = global(NSPoint(x: button.midX, y: button.midY))
+            post(.mouseMoved, at: point)
+            _ = await wait { notices.showsButtons }
+            await pause(0.1)
+            let count = pins.count
+            post(.leftMouseDown, at: point)
+            post(.leftMouseUp, at: point)
+            return await wait { pins.count > count }
+        }
+
+        let before = front()
+        guard await captureAndPin(), let frame = pins.frames.first else { return report(false, "Pin in the corner pins the capture") }
+        let expected = NSRect(x: area.minX, y: height - area.maxY, width: area.width, height: area.height)
+        print("  – pinned at \(frame), captured at \(expected)")
+        report(frame == expected, "It stands where it was captured, at its size")
+        report(notices.frame == nil, "The picture left the corner")
+        report(front() == before, "The app in front stays in front")
+
+        let middle = global(NSPoint(x: frame.midX, y: frame.midY))
+        post(.mouseMoved, at: middle)
+        report(await wait { pins.showsClose(0) }, "The pointer on it shows its close button")
+        let scrolled = now()
+        CGEvent(scrollWheelEvent2Source: events, units: .pixel, wheelCount: 1, wheel1: -30, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+        let resized = await wait { pins.frames.first.map { $0.width < frame.width } ?? false }
+        report(resized && now() - scrolled <= 0.05, "Scrolling makes it smaller at once", now() - scrolled)
+
+        post(.leftMouseDown, at: middle)
+        post(.leftMouseUp, at: middle)
+        report(await wait { pins.isKey(0) } && front() == before, "Clicked, it takes the keyboard and the app in front stays")
+        pasteboard.clearContents()
+        let change = pasteboard.changeCount
+        key(8, command: true)
+        report(await wait { pasteboard.changeCount != change }, "⌘C copies the capture")
+        let copied = pasteboard.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }
+        print("  – copied \(copied?.pixelsWide ?? 0) × \(copied?.pixelsHigh ?? 0) pixels")
+        report(copied?.pixelsWide == Int(area.width * display.scale), "At its full size")
+        key(29, command: true)
+        report(await wait { pins.frames.first?.width == frame.width }, "⌘0 brings back its size")
+        let keyBefore = pins.isKey(0)
+        key(53)
+        let closed = await wait { pins.count == 0 }
+        print("  – before Escape the pin had the keyboard: \(keyBefore); after: \(pins.count) pin(s), front \(String(describing: front())) was \(String(describing: before))")
+        report(closed && front() == before, "Escape closes it, and the app in front stays")
+
+        _ = await captureAndPin()
+        _ = await captureAndPin()
+        let two = pins.frames
+        report(two.count == 2 && two[1].minX == two[0].minX + 24 && two[1].maxY == two[0].maxY - 24, "A second pin of the same place stands lower and to the right")
+        if let close = pins.closeButton(of: 1) {
+            let point = global(NSPoint(x: close.midX, y: close.midY))
+            post(.mouseMoved, at: point)
+            await pause(0.1)
+            post(.leftMouseDown, at: point)
+            post(.leftMouseUp, at: point)
+        }
+        report(await wait { pins.count == 1 }, "Its close button closes it")
+        pins.closeAll()
+        report(pins.count == 0, "Close All Pins closes the rest")
+    }
+
+    /// Opens a full-screen capture from the corner, draws on it in its own window, and gets the result
+    /// out. Pointer and keys go only to AraUtils' windows; the app in front is brought back at the end.
+    private static func checkEditor() async {
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        let pasteboard = NSPasteboard(name: .init("app.arautils.livecheck.editor"))
+        pasteboard.clearContents()
+        defer { pasteboard.releaseGlobally() }
+        let controller = CaptureOverlayController(), notices = CaptureNoticeController(), editors = CaptureEditorController()
+        let clipboard = Clipboard(pasteboard)
+        let coordinator = CaptureCoordinator(
+            screen: SystemScreen(), overlay: controller, notices: notices, encoder: PNGEncoder(), clipboard: clipboard,
+            store: CaptureStore(standard: FileManager.default.temporaryDirectory)
+        )
+        coordinator.editor = editors
+        editors.onCopy = { picture in
+            guard let png = await PNGEncoder().encode(picture, pixels: nil)?.png else { return false }
+            return clipboard.write(png: png) != nil
+        }
+        editors.onDone = { coordinator.deliverEdited($0, display: $1) }
+        controller.connect(to: coordinator)
+        notices.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        notices.connect(to: coordinator)
+        let before = NSWorkspace.shared.frontmostApplication
+        defer {
+            editors.windows.forEach { $0.orderOut(nil) }
+            _ = notices.dismiss()
+            before?.activate()
+        }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<1000 where !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+            return condition()
+        }
+        guard let screen = NSScreen.screens.first else { return }
+        let height = screen.frame.height
+        func global(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x, y: height - point.y) }
+        // A source of its own, with no modifiers: the system's shared one carries whatever modifiers
+        // other posted events left behind, and a ⌃-click is a right click.
+        let events = CGEventSource(stateID: .privateState)
+        func post(_ type: CGEventType, at point: CGPoint) {
+            let event = CGEvent(mouseEventSource: events, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.flags = []
+            event?.post(tap: .cghidEventTap)
+        }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        func key(_ code: CGKeyCode, command: Bool = false) {
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: events, virtualKey: code, keyDown: down)
+                event?.flags = command ? .maskCommand : []
+                event?.postToPid(pid)
+            }
+        }
+        let pointerBefore = CGEvent(source: nil)?.location ?? .zero
+        defer { CGWarpMouseCursorPosition(pointerBefore); CGAssociateMouseAndMouseCursorPosition(1) }
+        CGWarpMouseCursorPosition(CGPoint(x: screen.frame.midX, y: height / 2))
+        func clickPicture() async -> Double? {
+            guard await wait({ notices.frame != nil }), let picture = notices.frame(of: nil) else { return nil }
+            let point = global(NSPoint(x: picture.midX, y: picture.midY))
+            post(.mouseMoved, at: point)
+            await pause(0.15)
+            let count = editors.windows.count
+            post(.leftMouseDown, at: point)
+            let clicked = now()
+            post(.leftMouseUp, at: point)
+            guard await wait({ editors.windows.count > count }) else { return nil }
+            return now() - clicked
+        }
+        /// Drags across the canvas between two places given as shares of it, as a person would.
+        func drag(_ from: CGPoint, _ to: CGPoint, in index: Int) async {
+            guard let (canvas, _) = editors.canvas(of: index) else { return }
+            func at(_ share: CGPoint) -> CGPoint { global(NSPoint(x: canvas.minX + canvas.width * share.x, y: canvas.maxY - canvas.height * share.y)) }
+            post(.mouseMoved, at: at(from))
+            await pause(0.05)
+            post(.leftMouseDown, at: at(from))
+            for step in 1...30 {
+                let t = CGFloat(step) / 30
+                post(.leftMouseDragged, at: at(CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)))
+                await pause(0.008)
+            }
+            post(.leftMouseUp, at: at(to))
+            await pause(0.1)
+        }
+
+        coordinator.trigger(.fullScreen)
+        await coordinator.settle()
+        guard let opened = await clickPicture() else { return report(false, "A click on the picture in the corner opens the editor") }
+        report(opened <= 0.15, "A click on the picture opens the editor within 150 ms", opened)
+        report(notices.frame == nil, "The picture left the corner")
+        await pause(0.3)
+        _ = editors.takeDrawTimes()
+        await drag(CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.4, y: 0.35), in: 0)
+        let times = editors.takeDrawTimes().sorted()
+        let median = times.isEmpty ? 1 : times[times.count / 2]
+        print("  – \(times.count) drawings, median \(Int(median * 1000)) ms, slowest \(Int((times.last ?? 0) * 1000)) ms")
+        let first = editors.marks(of: 0).first
+        if case .pen(let points, _, _)? = first {
+            report(editors.marks(of: 0).count == 1 && points.count > 10, "The pen is chosen at first and follows the drag")
+        } else {
+            report(false, "The pen is chosen at first and follows the drag")
+        }
+        report(median <= 0.016, "Drawing while dragging takes less than a frame (median)", median)
+        editors.choose(.cover, in: 0)
+        await drag(CGPoint(x: 0.55, y: 0.55), CGPoint(x: 0.75, y: 0.7), in: 0)
+        guard case .cover(let covered, let fill)? = editors.marks(of: 0).last else { return report(false, "Dragging with the cover adds a cover") }
+
+        pasteboard.clearContents()
+        let change = pasteboard.changeCount
+        let done = now()
+        editors.done(0)
+        let copied = await wait { pasteboard.changeCount != change }
+        report(copied && now() - done <= 0.3, "Done puts the edited capture on the clipboard within 300 ms", now() - done)
+        report(await wait { editors.windows.isEmpty }, "Done closes the editor")
+        report(await wait { notices.frame != nil }, "The corner shows the edited capture")
+        if let png = pasteboard.data(forType: .png), let bitmap = NSBitmapImageRep(data: png) {
+            let scale = CGFloat(bitmap.pixelsWide) / screen.frame.width
+            let inside = covered.insetBy(dx: 1, dy: 1)
+            var colours = Set<String>()
+            for y in stride(from: inside.minY, to: inside.maxY, by: 3) {
+                for x in stride(from: inside.minX, to: inside.maxX, by: 3) {
+                    guard let colour = bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { continue }
+                    colours.insert("\(Int(colour.redComponent * 255)) \(Int(colour.greenComponent * 255)) \(Int(colour.blueComponent * 255))")
+                }
+            }
+            print("  – under the cover: \(colours.sorted().prefix(4)), fill \(Int(fill.red * 255)) \(Int(fill.green * 255)) \(Int(fill.blue * 255))")
+            report(colours.count == 1, "Under the cover there is one colour and nothing of the screen")
+        } else {
+            report(false, "The clipboard holds a PNG")
+        }
+
+        guard await clickPicture() != nil else { return report(false, "The edited capture opens again") }
+        await pause(0.3)
+        await drag(CGPoint(x: 0.3, y: 0.3), CGPoint(x: 0.5, y: 0.5), in: 0)
+        key(13, command: true)
+        report(await wait { editors.isAsking(0) }, "⌘W with changes asks first")
+        editors.answer(.alertThirdButtonReturn, in: 0)
+        await pause(0.2)
+        report(editors.windows.count == 1 && editors.marks(of: 0).count == 1, "Cancel keeps the editor and the arrow")
+        key(13, command: true)
+        _ = await wait { editors.isAsking(0) }
+        editors.answer(.alertSecondButtonReturn, in: 0)
+        report(await wait { editors.windows.isEmpty }, "Don't Copy closes it")
     }
 
     /// Reads windows of its own: twenty lines of known text, a QR code, a plain colour.

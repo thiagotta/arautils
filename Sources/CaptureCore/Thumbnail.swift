@@ -2,12 +2,12 @@ import Foundation
 
 /// What can be done with a capture from its picture in the corner.
 public enum ThumbnailAction: String, CaseIterable, Sendable {
-    case copy, save, showInFinder, delete, close
+    case copy, save, showInFinder, pin, delete, close
 
     /// In the order the buttons stand. Copy only when the capture is not on the clipboard, Save
     /// only when it has no file.
     public static func available(copied: Bool, saved: Bool) -> [ThumbnailAction] {
-        (copied ? [] : [.copy]) + (saved ? [.showInFinder] : [.save]) + [.delete, .close]
+        (copied ? [] : [.copy]) + (saved ? [.showInFinder] : [.save]) + [.pin, .delete, .close]
     }
 
     public var title: String {
@@ -15,6 +15,7 @@ public enum ThumbnailAction: String, CaseIterable, Sendable {
         case .copy: "Copy"
         case .save: "Save"
         case .showInFinder: "Show in Finder"
+        case .pin: "Pin"
         case .delete: "Delete"
         case .close: "Close"
         }

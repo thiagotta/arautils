@@ -69,12 +69,56 @@ With the pointer on it, buttons replace its line:
 | Copy | the capture was only saved | puts it on the clipboard |
 | Save | it has no file yet | saves it as a capture would be, in the chosen folder |
 | Show in Finder | it has a file | shows the file selected (its folder, if the file was moved) |
+| Pin | always | keeps the capture above other windows (see below) |
 | Delete | always | moves its file to the Trash, and empties the clipboard if it still holds this capture and nothing copied since |
 | Close | always | takes the picture away |
 
 Drag the picture into any app or folder to put the capture there: it arrives as a PNG file named like a saved capture, or as a picture where an app takes only pictures. A capture that was not saved is written only where you drop it. Escape while dragging cancels.
 
 The picture never takes the keyboard, and the app you were in stays active; clicking a button does not change that. A capture's picture goes at once when you start the next one. Problems show without a picture and take no clicks.
+
+## Editing
+
+**Click the picture** in the corner (without dragging it), or choose Edit in a pin's menu, to mark up the capture in an editor window.
+
+| Tool | Key | Does |
+|---|---|---|
+| Select | V | click a mark to select it, drag to move it, double-click a text to change it |
+| Crop | C | drag round what to keep; the size shows while you drag |
+| Arrow | A | drag from the tail to the point |
+| Box | R | drag a rectangle |
+| Text | T | click where the text goes, type, press Return |
+| Cover | B | drag over what nobody should see |
+
+Hold Shift to keep arrows to 45° steps and boxes square. Pick one of six colours and three sizes in the toolbar; they also change the selected mark. Delete removes the selected mark, ⌘Z and ⇧⌘Z undo and redo every step, also from the Edit menu. Escape drops what you are drawing or typing, then the selection, then closes the window.
+
+A **cover** is filled with the colour most common around it, so text on a page disappears into the page. It is not a blur: the pixels under it are gone from the result, which blur and pixelation do not guarantee.
+
+| To | Do |
+|---|---|
+| Copy the result | ⌘C, or the copy button; the window stays |
+| Save it | ⌘S, or the save button: a new file in the capture folder; the original is kept |
+| Pin it | the pin button |
+| Copy and close | ⌘↩ or Done; the corner shows the result like a new capture |
+| Close | ⌘W, Escape or the close button; with changes not yet copied or saved, AraUtils asks first |
+
+The capture as it was before you edited it stays as it was, on the clipboard or in its file. The result has the capture's full resolution.
+
+## Pinning
+
+**Pin** in the corner keeps a capture on screen above your other windows, on every desktop, while you work: a design to copy, numbers to type, steps to follow. The pin stands exactly where you captured it, at its size, so at first it looks as if that part of the screen stood still. A full-screen capture, or anything larger than most of the screen, is pinned at half the screen's size in the middle. Pinning the same place again puts the new pin a little lower and to the right.
+
+| To | Do |
+|---|---|
+| Move it | drag it anywhere, onto another display too |
+| Make it smaller or larger | scroll on it, or pinch (10 % to 400 %) |
+| Back to its size | double-click it, or ⌘0 |
+| Copy it | click it and press ⌘C, or Copy in its menu (right-click) |
+| Mark it up | Edit in its menu |
+| Close it | the × at its top left when the pointer is on it, Escape or ⌘W after clicking it, or Close in its menu |
+| Close them all | Close All Pins in the menu bar menu, or in a pin's menu |
+
+Clicking a pin does not bring AraUtils forward: the app you were in stays active, and clicking it again gives it back the keyboard. Pins are never kept: they go when you close them or quit AraUtils, and nothing is written to disk for them.
 
 Captures stay on your Mac. AraUtils keeps no copy beyond the clipboard and the folder you chose; the one behind the picture in the corner is held in memory only while the picture is there.
 

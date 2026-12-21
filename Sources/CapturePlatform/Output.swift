@@ -15,7 +15,9 @@ public struct PNGEncoder: CaptureEncoding {
     public func encode(_ picture: CapturedPicture, pixels: CGRect?) async -> EncodedCapture? {
         guard let image = pixels.map({ picture.image.cropping(to: $0) }) ?? picture.image,
               let png = Self.png(of: image, scale: picture.scale) else { return nil }
-        return EncodedCapture(png: png, preview: Self.preview(of: image, scale: picture.scale))
+        return EncodedCapture(
+            png: png, preview: Self.preview(of: image, scale: picture.scale), picture: CapturedPicture(image: image, scale: picture.scale)
+        )
     }
 
     @concurrent

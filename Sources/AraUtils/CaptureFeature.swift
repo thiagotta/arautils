@@ -96,18 +96,54 @@ final class CaptureFeature {
     }
 
     private let notices = CaptureNoticeController()
+    let pins = PinController()
+    private let editor = CaptureEditorController()
+    /// Shows an editor window as one of AraUtils' own.
+    var onEditorOpen: ((NSWindow) -> Void)? {
+        get { editor.onOpen }
+        set { editor.onOpen = newValue }
+    }
 
     init() {
         coordinator = CaptureCoordinator(
             screen: screen, overlay: overlay, notices: notices, encoder: PNGEncoder(), clipboard: Clipboard(), store: CaptureStore(), reader: VisionReader()
         )
         notices.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        coordinator.pins = pins
+        pins.allowPointer = { PrivateSymbols.allowPointerInBackground() }
+        let clipboard = Clipboard()
+        pins.onCopy = { _ = clipboard.write(png: $0) }
+        connectEditor(clipboard)
         notices.connect(to: coordinator)
         notices.onDragging = { $0 ? HotkeyCenter.shared.beginOwnDrag() : HotkeyCenter.shared.endOwnDrag() }
         shortcuts = CaptureShortcuts { [weak self] in self?.capture($0) }
         overlay.allowPointer = { PrivateSymbols.allowPointerInBackground() }
         overlay.connect(to: coordinator)
         overlay.onKeyboardLost = { [coordinator] in coordinator.interrupt() }
+    }
+
+    private func connectEditor(_ clipboard: Clipboard) {
+        let encoder = PNGEncoder(), store = CaptureStore()
+        coordinator.editor = editor
+        pins.onEdit = { [editor] in editor.edit($0) }
+        editor.onCopy = { picture in
+            guard let png = await encoder.encode(picture, pixels: nil)?.png else { return false }
+            return clipboard.write(png: png) != nil
+        }
+        editor.onSave = { [coordinator] picture in
+            let folder = coordinator.folder, name = store.name(of: folder)
+            guard let png = await encoder.encode(picture, pixels: nil)?.png, await store.save(png, at: Date(), in: folder) != nil else {
+                return "Could not save to \(name)."
+            }
+            return "Saved to \(name)"
+        }
+        editor.onPin = { [pins] request in
+            Task {
+                guard let png = await encoder.encode(request.picture, pixels: nil)?.png else { return }
+                pins.pin(PinRequest(picture: request.picture, png: png, frame: request.frame, display: request.display))
+            }
+        }
+        editor.onDone = { [coordinator] in coordinator.deliverEdited($0, display: $1) }
     }
 
     func start(_ settings: CaptureSettings) {

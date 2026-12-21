@@ -109,6 +109,13 @@ private actor Store: CaptureStoring {
     @MainActor func reveal(_ path: String) { finder.revealed.append(path) }
 }
 
+@MainActor private final class Pins: CapturePinning, CaptureEditing {
+    var pinned: [PinRequest] = []
+    var edited: [PinRequest] = []
+    func pin(_ request: PinRequest) { pinned.append(request) }
+    func edit(_ request: PinRequest) { edited.append(request) }
+}
+
 /// Answers with what it was told, after the given delay.
 private final class Reader: CaptureReading, @unchecked Sendable {
     var answer: ReadText? = ReadText(lines: ["Hello", "World"])
@@ -122,7 +129,7 @@ private final class Reader: CaptureReading, @unchecked Sendable {
 }
 
 @MainActor private final class Fixture {
-    let screen = Screen(), overlay = Overlay(), notices = Notices(), clipboard = Clipboard(), store = Store(), reader = Reader()
+    let screen = Screen(), overlay = Overlay(), notices = Notices(), clipboard = Clipboard(), store = Store(), reader = Reader(), pins = Pins()
     let coordinator: CaptureCoordinator
     init(patience: TimeInterval = 5, reading: TimeInterval = 3) {
         var timing = CaptureCoordinator.Timing()
@@ -132,6 +139,8 @@ private final class Reader: CaptureReading, @unchecked Sendable {
         coordinator = CaptureCoordinator(
             screen: screen, overlay: overlay, notices: notices, encoder: Encoder(), clipboard: clipboard, store: store, reader: reader, timing: timing
         )
+        coordinator.pins = pins
+        coordinator.editor = pins
     }
     func wait(_ condition: () -> Bool) async { for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(5)) } }
     func choose() async {
@@ -298,9 +307,9 @@ private final class Reader: CaptureReading, @unchecked Sendable {
     // MARK: The picture in the corner
 
     @Test func thePictureOffersWhatHasNotHappened() {
-        #expect(ThumbnailAction.available(copied: true, saved: false) == [.save, .delete, .close])
-        #expect(ThumbnailAction.available(copied: false, saved: true) == [.copy, .showInFinder, .delete, .close])
-        #expect(ThumbnailAction.available(copied: true, saved: true) == [.showInFinder, .delete, .close])
+        #expect(ThumbnailAction.available(copied: true, saved: false) == [.save, .pin, .delete, .close])
+        #expect(ThumbnailAction.available(copied: false, saved: true) == [.copy, .showInFinder, .pin, .delete, .close])
+        #expect(ThumbnailAction.available(copied: true, saved: true) == [.showInFinder, .pin, .delete, .close])
     }
 
     @Test func aCopiedCaptureCanBeSavedFromTheCorner() async {
@@ -308,14 +317,14 @@ private final class Reader: CaptureReading, @unchecked Sendable {
         await f.choose()
         f.drag()
         await f.coordinator.settle()
-        #expect(f.notices.thumbnail?.actions == [.save, .delete, .close])
+        #expect(f.notices.thumbnail?.actions == [.save, .pin, .delete, .close])
         #expect(f.notices.thumbnail?.png == Data("20 20 20 40".utf8) && f.notices.thumbnail?.path == nil)
         #expect(f.notices.thumbnail?.fileName.hasPrefix("Screenshot ") == true)
         f.coordinator.act(.save)
         await f.coordinator.settle()
         #expect(await f.store.files == ["20 20 20 40"])
         #expect(f.notices.shown.last == .copiedAndSaved(folder: "Screenshots") && f.notices.isUp)
-        #expect(f.notices.thumbnail?.actions == [.showInFinder, .delete, .close] && f.notices.thumbnail?.path == "/Screenshots/1")
+        #expect(f.notices.thumbnail?.actions == [.showInFinder, .pin, .delete, .close] && f.notices.thumbnail?.path == "/Screenshots/1")
         f.coordinator.act(.showInFinder)
         #expect(f.store.finder.revealed == ["/Screenshots/1"] && !f.notices.isUp)
         f.coordinator.act(.delete)
@@ -329,10 +338,10 @@ private final class Reader: CaptureReading, @unchecked Sendable {
         await f.choose()
         f.drag()
         await f.coordinator.settle()
-        #expect(f.clipboard.contents == ["before"] && f.notices.thumbnail?.actions == [.copy, .showInFinder, .delete, .close])
+        #expect(f.clipboard.contents == ["before"] && f.notices.thumbnail?.actions == [.copy, .showInFinder, .pin, .delete, .close])
         f.coordinator.act(.copy)
         #expect(f.clipboard.contents.last == "20 20 20 40" && f.notices.shown.last == .copiedAndSaved(folder: "Screenshots"))
-        #expect(f.notices.thumbnail?.actions == [.showInFinder, .delete, .close])
+        #expect(f.notices.thumbnail?.actions == [.showInFinder, .pin, .delete, .close])
     }
 
     @Test func deleteTrashesTheFileAndEmptiesTheClipboard() async {
@@ -480,5 +489,37 @@ private final class Reader: CaptureReading, @unchecked Sendable {
         f.drag()
         await f.coordinator.settle()
         #expect(f.clipboard.contents.last == "20 20 20 40" && f.reader.asked.count == 1)
+    }
+
+    // MARK: Pin
+
+    @Test func pinTakesThePictureOutOfTheCornerAndPinsItWhereItWas() async {
+        let f = Fixture()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        f.coordinator.act(.pin)
+        #expect(f.notices.isUp == false && f.clipboard.contents == ["before", "20 20 20 40"])
+        let pin = f.pins.pinned.first
+        #expect(f.pins.pinned.count == 1 && pin?.frame == CGRect(x: 10, y: 10, width: 10, height: 20) && pin?.display.id == 1)
+        #expect(pin.map { String(decoding: $0.png, as: UTF8.self) } == "20 20 20 40")
+        f.coordinator.act(.pin)
+        #expect(f.pins.pinned.count == 1, "the corner is gone, so nothing more to pin")
+    }
+
+    // MARK: Edit
+
+    @Test func clickingThePictureEditsItAndAnEditedCaptureIsCopied() async {
+        let f = Fixture()
+        await f.choose()
+        f.drag()
+        await f.coordinator.settle()
+        f.coordinator.edit()
+        #expect(f.notices.isUp == false && f.pins.edited.count == 1 && f.pins.edited.first?.frame == CGRect(x: 10, y: 10, width: 10, height: 20))
+        guard let edited = f.pins.edited.first else { return }
+        f.coordinator.deliverEdited(edited.picture, display: edited.display)
+        await f.coordinator.settle()
+        #expect(f.clipboard.contents.last == "all \(edited.picture.image.width)" && f.notices.shown.last == .copied)
+        #expect(f.notices.thumbnail?.actions == [.save, .pin, .delete, .close])
     }
 }

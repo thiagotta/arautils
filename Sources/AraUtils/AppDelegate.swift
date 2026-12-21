@@ -40,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showPermissions: { [weak self] in self?.showOnboarding() },
             showAbout: { [weak self] in self?.showAbout() }
         )
+        capture.onEditorOpen = { [windows] in windows.show($0, as: "Edit Capture") }
+        menuBar?.pinCount = { [capture] in capture.pins.count }
+        menuBar?.closeAllPins = { [capture] in capture.pins.closeAll() }
         windows.onChange = { [weak self] in
             guard let self else { return }
             self.switcher.setOwnWindows(self.windows)

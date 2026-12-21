@@ -14,10 +14,10 @@ Each step is one OpenSpec change with the usual `ux-design` gates and `qa-review
 | S3 | `capture-precision` | Hit the exact pixel: magnifier, adjust the selection with the pointer and keys, move it with Space, square, draw it by keyboard, repeat the last area | M | Done; seen in use except VoiceOver and two displays |
 | **Everyday** | | | | |
 | S4 | `capture-text` | Select an area and paste its text, or what a QR code says | S | Done; seen in use except VoiceOver |
-| S5 | `capture-editor` | Crop, arrow, box, text, solid cover; undo, copy, save | XL | |
-| S6 | `capture-pin` | Keep a capture floating above other windows | S | |
+| S5 | `capture-editor` | Pen, crop, arrow, box, text, solid cover; undo, copy, save | XL | Done |
+| S6 | `capture-pin` | Keep a capture floating above other windows | S | Done |
 | **Advanced** | | | | |
-| S7 | `capture-annotations` | Highlighter, step counter, spotlight, ovals, freehand, pixelate | L | |
+| S7 | `capture-annotations` | Highlighter, step counter, spotlight, ovals, pixelate | L | |
 | S8 | `capture-measure` | Distances between edges, the colour under the pointer, contrast | M | |
 | S9 | `capture-scrolling` | One long picture of a page; you scroll at first, automatic later | XL | |
 | S10 | `capture-shortcuts` | Use ⌘⇧3 and ⌘⇧4 with safe restore, capture after a delay, `arautils://` addresses for Raycast and Shortcuts | M | |
@@ -30,7 +30,7 @@ Each step is one OpenSpec change with the usual `ux-design` gates and `qa-review
 - S1 freezes the screen although a live overlay would be simpler. S3, S4 and S8 all need the frozen picture, and changing to it later would mean building the overlay twice.
 - S2 and S3 improve every single capture, so they come before anything that only some captures need.
 - S4 comes before the editor because it is small: Vision does the work and the selection exists already.
-- S5 is the biggest step. It starts with five tools on purpose; S7 adds the others once the canvas has proven itself.
+- S5 is the biggest step. It starts with six tools on purpose (the pen joined after use showed most marks are circles and underlines); S7 adds the others once the canvas has proven itself.
 - S9 is the least certain. It comes late so that its difficulties hold nothing up.
 - S10 can move forward if ⌘⇧2 turns out to be a nuisance. Until then, Apple's shortcuts can be switched off by hand in System Settings.
 
