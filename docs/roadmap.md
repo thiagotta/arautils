@@ -26,7 +26,7 @@ Arranging windows with the keyboard, modelled on Windows' Win + arrow keys. See 
 
 | # | Change | Scope | Status |
 |---|---|---|---|
-| 12 | `window-layout` | ⌃⌥ + arrows for halves, quarters and fill, on to the next screen across shared edges, ⇧ to another screen, back to before; in the switcher for the selected window; Window Layout › Keyboard page | In progress |
+| 12 | `window-layout` | ⌃⌥ + arrows for halves, quarters and fill, on to the next screen across shared edges, ⇧ to another screen, back to before; in the switcher for the selected window; Window Layout › Keyboard page | Done; seen on real windows, keys by hand and two screens not yet |
 | 13 | `window-layout-drag` | Hold a modifier while dragging a window: drop zones on every edge, shared ones included | Planned |
 | 13a | `window-layout-assist` | After a snap, offer other windows for the other half, through the switcher; only if wanted | Open |
 

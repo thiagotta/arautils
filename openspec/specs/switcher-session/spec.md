@@ -173,7 +173,7 @@ While the panel is visible with more than one row, ⌥↓ and ⌥↑ SHALL move 
 - **THEN** the selection does not change
 
 ### Requirement: Shift alone steps back
-While the panel is visible, pressing ⇧ SHALL move the selection backward by one at once. A ⇥ pressed within 0.3 seconds after it SHALL count as part of the same step. ⇧ SHALL do nothing on its own before the panel is visible, and SHALL NOT repeat while held.
+While the panel is visible, pressing ⇧ SHALL move the selection backward by one at once. A ⇥ pressed within 0.3 seconds after it SHALL count as part of the same step. ⇧ SHALL do nothing on its own before the panel is visible, and SHALL NOT repeat while held. ⇧ pressed while a layout modifier that the switcher's shortcut does not include is down SHALL NOT step back, since it then belongs to a layout key.
 
 #### Scenario: Shift alone
 - **WHEN** C is selected in A, B, C and the user presses ⇧ while holding ⌥
@@ -190,6 +190,10 @@ While the panel is visible, pressing ⇧ SHALL move the selection backward by on
 #### Scenario: Shift held from opening backwards
 - **WHEN** the user opens the switcher with ⌥⇧⇥ and keeps ⇧ held
 - **THEN** the last window is selected and stays selected
+
+#### Scenario: Shift as part of a layout key
+- **WHEN** C is selected in A, B, C, the layout modifiers are ⌃⌥, and the user holding ⌥ presses ⌃, then ⇧, then →
+- **THEN** C stays selected and its window moves to the screen on the right
 
 ### Requirement: Apps without windows can be chosen
 Where apps without windows are offered they SHALL follow the windows. Choosing one SHALL do what a click on its Dock icon does. Its tile SHALL stay until the app ends or the session does. Shortcuts for the active app or for one screen SHALL NOT offer them.
