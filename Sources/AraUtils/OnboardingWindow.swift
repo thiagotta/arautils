@@ -72,6 +72,7 @@ private struct OnboardingView: View {
             accessibilityGranted: permissions.accessibilityGranted,
             isSwitcherRunning: status.isSwitcherRunning,
             shortcut: settings.switcher.shortcut,
+            layoutModifiers: settings.layout.modifiers,
             // It gets in the way only while both use the same shortcut.
             otherSwitcher: settings.switcher.shortcut == SwitcherSettings.defaultShortcut ? status.otherSwitcher : nil,
             screenRecording: permissions.screenRecording,
@@ -93,6 +94,8 @@ struct OnboardingContent: View {
     let accessibilityGranted: Bool
     let isSwitcherRunning: Bool
     let shortcut: KeyCombo
+    /// Held with the arrows to arrange windows; nil when that is off.
+    var layoutModifiers: Modifiers? = nil
     /// The name of another running switcher that may use the same shortcut.
     let otherSwitcher: String?
     let screenRecording: Permissions.ScreenRecording
@@ -110,6 +113,7 @@ struct OnboardingContent: View {
             "macOS did not give AraUtils the shortcut \(shortcut.display). Another app may be using it: quit that app and try again, or choose another shortcut."
         } else {
             "Hold \(shortcut.modifiers.symbols) and press \(KeyNames.symbol(shortcut.keyCode)) to switch windows. While the switcher is open, W closes a window, M minimizes it, F makes it full screen, H hides its app and Q quits it."
+                + (layoutModifiers.map { " \($0.symbols) and an arrow key arrange the window in front." } ?? "")
         }
     }
 

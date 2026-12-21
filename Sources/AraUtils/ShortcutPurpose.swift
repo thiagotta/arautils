@@ -1,10 +1,13 @@
 import AraCore
 import CaptureCore
+import LayoutCore
 import SwitcherCore
 
 /// Everything in AraUtils that has a shortcut, whichever utility it belongs to.
 enum ShortcutPurpose: Hashable, CaseIterable {
     case allWindows, activeApp, screen, captureArea, captureFullScreen, capturePreviousArea
+    /// The modifiers held with the arrow keys to arrange windows; recorded with any arrow.
+    case layout
 
     init(_ scope: SwitcherScope) {
         self = switch scope {
@@ -34,6 +37,17 @@ enum ShortcutPurpose: Hashable, CaseIterable {
         case .captureArea: "capturing an area"
         case .captureFullScreen: "capturing the full screen"
         case .capturePreviousArea: "capturing the previous area"
+        case .layout: "arranging windows"
         }
     }
+}
+
+extension LayoutSettings {
+    /// How the layout keys are kept among the other shortcuts: the modifiers with ←.
+    static func combo(for modifiers: Modifiers) -> KeyCombo { KeyCombo(keyCode: KeyCode.leftArrow, modifiers: modifiers) }
+}
+
+extension Modifiers {
+    /// "⌃⌥ Arrows".
+    var arrowsDisplay: String { symbols + " Arrows" }
 }

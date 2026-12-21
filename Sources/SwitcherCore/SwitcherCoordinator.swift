@@ -41,6 +41,7 @@ public final class SwitcherCoordinator {
     private let tabs: BrowserTabProviding?
     private let badges: BadgeProviding?
     private let files: FileOpening?
+    private let arranger: WindowArranging?
     /// Changes apply from the next session on.
     public var configuration: Configuration
 
@@ -94,9 +95,10 @@ public final class SwitcherCoordinator {
         catalog: CatalogProviding, presenter: SwitcherPresenting, focuser: WindowFocusing,
         input: SessionInput, scheduler: Scheduling, thumbnails: ThumbnailProviding? = nil,
         actions: WindowActing? = nil, screens: ScreenLocating? = nil, tabs: BrowserTabProviding? = nil,
-        badges: BadgeProviding? = nil, files: FileOpening? = nil,
+        badges: BadgeProviding? = nil, files: FileOpening? = nil, arranger: WindowArranging? = nil,
         configuration: Configuration = Configuration()
     ) {
+        self.arranger = arranger
         self.catalog = catalog
         self.presenter = presenter
         self.focuser = focuser
@@ -266,6 +268,14 @@ public final class SwitcherCoordinator {
         run(.act(action, at: index))
         span.end()
         checkHold()
+    }
+
+    /// The layout keys were pressed. Returns false when the panel is not on screen, and the window
+    /// in front is meant instead.
+    public func arrange(_ arrow: Arrow, otherScreen: Bool) -> Bool {
+        guard machine.phase == .visible else { return false }
+        act(.arrange(arrow, otherScreen: otherScreen))
+        return true
     }
 
     /// The modifier watcher saw the hold modifier change.
@@ -535,13 +545,21 @@ public final class SwitcherCoordinator {
     }
 
     private func perform(_ action: WindowAction, at index: Int) {
-        guard let actions, let window = window(at: index) else { return }
+        guard let window = window(at: index) else { return }
+        let send: (@escaping @MainActor (Bool) -> Void) -> Void
+        if case .arrange(let arrow, let otherScreen) = action {
+            guard let arranger else { return }
+            send = { arranger.arrange(arrow, otherScreen: otherScreen, window: window, completion: $0) }
+        } else {
+            guard let actions else { return }
+            send = { actions.perform(action, on: window, completion: $0) }
+        }
         // Focus may move as a result, so going back to the first window is a switch like any other.
         focusedAtStart = nil
         let departure: Departure? = switch action {
         case .close: .window(window.id)
         case .quitApp: .app(window.pid)
-        case .minimize, .fullscreen, .hideApp: nil
+        case .minimize, .fullscreen, .hideApp, .arrange: nil
         }
         // Asking again could press a button in the question the app is about to show.
         if let departure, leaving[departure] != nil { return }
@@ -560,7 +578,7 @@ public final class SwitcherCoordinator {
             }
         }
         let session = sessionNumber
-        actions.perform(action, on: window) { [weak self] accepted in
+        send { [weak self] accepted in
             guard !accepted, let self, self.sessionNumber == session else { return }
             if let departure {
                 self.leaving.removeValue(forKey: departure)?.cancel()

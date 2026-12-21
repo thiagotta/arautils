@@ -22,21 +22,27 @@ let package = Package(
         .target(name: "CapturePlatform", dependencies: ["CaptureCore", "AraPlatform", "AraCore"]),
         .target(name: "CaptureUI", dependencies: ["CaptureCore", "AraDesign", "AraCore"]),
 
+        // Window layout
+        .target(name: "LayoutCore", dependencies: ["AraCore"]),
+        .target(name: "LayoutPlatform", dependencies: ["LayoutCore", "AraPlatform", "AraCore"]),
+
         // Gives macOS its shortcuts back if AraUtils ends without doing so
         .executableTarget(name: "arautils-guard", dependencies: ["AraCore", "AraPlatform"], path: "Sources/ShortcutGuard"),
 
         .executableTarget(
             name: "AraUtils",
-            dependencies: ["AraCore", "AraDesign", "AraPlatform", "SwitcherCore", "SwitcherPlatform", "SwitcherUI", "CaptureCore", "CapturePlatform", "CaptureUI"]
+            dependencies: ["AraCore", "AraDesign", "AraPlatform", "SwitcherCore", "SwitcherPlatform", "SwitcherUI", "CaptureCore", "CapturePlatform", "CaptureUI", "LayoutCore", "LayoutPlatform"]
         ),
 
         .testTarget(name: "AraCoreTests", dependencies: ["AraCore"]),
         .testTarget(name: "SwitcherCoreTests", dependencies: ["SwitcherCore", "AraCore"]),
-        .testTarget(name: "AraUtilsTests", dependencies: ["AraUtils", "SwitcherCore", "CaptureCore", "AraPlatform", "AraCore"]),
+        .testTarget(name: "AraUtilsTests", dependencies: ["AraUtils", "SwitcherCore", "CaptureCore", "LayoutCore", "AraPlatform", "AraCore"]),
         .testTarget(name: "SwitcherPlatformTests", dependencies: ["SwitcherPlatform", "SwitcherCore"]),
         .testTarget(name: "SwitcherUITests", dependencies: ["SwitcherUI", "SwitcherCore"]),
         .testTarget(name: "CaptureCoreTests", dependencies: ["CaptureCore", "AraCore"]),
         .testTarget(name: "CapturePlatformTests", dependencies: ["CapturePlatform", "CaptureCore"]),
+        .testTarget(name: "LayoutCoreTests", dependencies: ["LayoutCore", "AraCore"]),
+        .testTarget(name: "LayoutPlatformTests", dependencies: ["LayoutPlatform", "LayoutCore"]),
         .testTarget(name: "CaptureUITests", dependencies: ["CaptureUI", "CaptureCore"]),
     ],
     swiftLanguageModes: [.v6]

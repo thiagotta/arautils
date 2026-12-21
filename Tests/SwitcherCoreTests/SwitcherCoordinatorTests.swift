@@ -93,6 +93,15 @@ import Testing
     }
 }
 
+@MainActor private final class FakeArranger: WindowArranging {
+    var arranged: [String] = []
+    var accepts = true
+    func arrange(_ arrow: Arrow, otherScreen: Bool, window: WindowSnapshot, completion: @escaping @MainActor (Bool) -> Void) {
+        arranged.append("\(arrow)\(otherScreen ? "⇧" : "") \(window.id.raw)")
+        completion(accepts)
+    }
+}
+
 @MainActor private final class FakeTabs: BrowserTabProviding {
     var asked: [[UInt32]] = []
     var cancels = 0
@@ -199,6 +208,7 @@ import Testing
     let tabs = FakeTabs()
     let badges = FakeBadges()
     let files = FakeFiles()
+    let arranger = FakeArranger()
     let coordinator: SwitcherCoordinator
 
     init(windows: [UInt32] = [1, 2, 3], focused: UInt32? = 1, thumbnailsEnabled: Bool = false) {
@@ -207,7 +217,8 @@ import Testing
         catalog.focusedWindow = focused.map(WindowID.init)
         coordinator = SwitcherCoordinator(
             catalog: catalog, presenter: presenter, focuser: focuser, input: input, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actions, screens: screens, tabs: tabs, badges: badges, files: files
+            thumbnails: thumbnails, actions: actions, screens: screens, tabs: tabs, badges: badges, files: files,
+            arranger: arranger
         )
     }
 
@@ -1306,5 +1317,50 @@ import Testing
         let notes = WindowSnapshot(app: AppFacts(pid: 7, name: "Notes"))
         #expect(SelectionAnnouncement.text(for: notes, position: 2, total: 2) == "Notes, App, 2 of 2")
         #expect(DockBadge.spoken("1,204") == "1,204 new items" && DockBadge.spoken("…") == "Badge …")
+    }
+}
+
+@MainActor @Suite struct ArrangeInTheSwitcherTests {
+    @Test func theSelectedWindowIsArrangedAndReleaseDoesNotSwitch() {
+        let h = Harness()
+        h.show()
+        #expect(h.coordinator.arrange(.right, otherScreen: false))
+        #expect(h.arranger.arranged == ["right 2"])
+        #expect(h.presenter.log.last == "disarmed")
+        h.release()
+        #expect(h.focuser.focused.isEmpty)
+        #expect(h.actions.performed.isEmpty)
+    }
+
+    @Test func beforeThePanelShowsTheWindowInFrontIsMeant() {
+        let h = Harness()
+        h.coordinator.trigger(.forward)
+        #expect(!h.coordinator.arrange(.left, otherScreen: false))
+        #expect(h.arranger.arranged.isEmpty)
+    }
+
+    @Test func withoutASessionTheWindowInFrontIsMeant() {
+        let h = Harness()
+        #expect(!h.coordinator.arrange(.up, otherScreen: true))
+    }
+
+    @Test func aRefusalArmsAgain() {
+        let h = Harness()
+        h.arranger.accepts = false
+        h.show()
+        _ = h.coordinator.arrange(.left, otherScreen: true)
+        #expect(h.arranger.arranged == ["left⇧ 2"])
+        #expect(h.presenter.log.last == "armed")
+        h.release()
+        #expect(h.focuser.focused == [2])
+    }
+
+    @Test func movingTheSelectionArmsAgain() {
+        let h = Harness()
+        h.show()
+        _ = h.coordinator.arrange(.up, otherScreen: false)
+        h.coordinator.move(.forward)
+        h.release()
+        #expect(h.focuser.focused == [3])
     }
 }

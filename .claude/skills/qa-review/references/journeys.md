@@ -92,6 +92,16 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 5. After each of these, the switcher is gone. *Caught: twice it stayed, with grey tiles.*
 6. Drop a picture on a tile of Preview, then on one of Calculator. → It opens; nothing happens.
 
+## Window layout
+
+1. A text editor in front, ⌃⌥←. → Its window on the left half, the text cursor not moved, the editor still has the keyboard.
+2. ⌃⌥↑ ⌃⌥↑ ⌃⌥↓. → Top-left quarter, then the whole screen below the menu bar and beside the Dock, then back where it was.
+3. With two screens side by side: ⌃⌥→ ⌃⌥→ ⌃⌥→. → Right half, left half of the other screen, then its old size there. Also when the screens are of different sizes, and one stands above the other.
+4. Hold ⌥, ⇥, then ⌃→ on a selected window that is not in front; let go of ⌥. → That window moved, the one in front still in front. Again with ⇧: ⌃ first, then ⇧ and →. → The selection does not step back.
+5. Another window manager running with ⌃⌥ + arrows (Rectangle). → The Keyboard page names the keys it holds; the rest work.
+6. A remote desktop app set to "Turn shortcuts off" in front, ⌃⌥←. → The key reaches it.
+7. Full-screen window, ⌃⌥←. → Alert sound, nothing moves.
+
 ## Screen capture
 
 1. ⇧⌘2 in another app, drag, let go, paste into Preview. → Same pixels at the size you saw; the app stays in front, its menu bar too.

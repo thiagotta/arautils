@@ -9,6 +9,7 @@ public enum Log {
     public static let switcher = Logger(subsystem: subsystem, category: "switcher")
     public static let capture = Logger(subsystem: subsystem, category: "capture")
     public static let windows = Logger(subsystem: subsystem, category: "windows")
+    public static let layout = Logger(subsystem: subsystem, category: "layout")
     public static let input = Logger(subsystem: subsystem, category: "input")
     public static let perf = Logger(subsystem: subsystem, category: "perf")
     public static let signposter = OSSignposter(subsystem: subsystem, category: .pointsOfInterest)

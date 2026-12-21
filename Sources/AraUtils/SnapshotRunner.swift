@@ -3,6 +3,7 @@ import AraCore
 import AraPlatform
 import CaptureCore
 import CaptureUI
+import LayoutCore
 import SwitcherCore
 import SwitcherPlatform
 import SwiftUI
@@ -239,6 +240,18 @@ enum SnapshotRunner {
             system.shortcuts = { [KeyCombo(keyCode: 21, modifiers: [.command, .shift])] }
             return ShortcutRecorder(system: system)
         }
+        func layout(_ change: (inout LayoutSettings) -> Void) -> AnyView {
+            let store = SettingsStore(defaults: nil)
+            change(&store.layout)
+            return page(.layoutKeys, store)
+        }
+        func recorderWithHeldLayoutKeys() -> ShortcutRecorder {
+            let recorder = ShortcutRecorder()
+            recorder.layoutUnavailable = {
+                [KeyCombo(keyCode: KeyCode.leftArrow, modifiers: [.control, .option]), KeyCombo(keyCode: KeyCode.rightArrow, modifiers: [.control, .option])]
+            }
+            return recorder
+        }
         return [
             ("capture", capture()),
             ("capture-options", capture(options: true)),
@@ -306,6 +319,15 @@ enum SnapshotRunner {
                     AppException(bundleID: "com.example.remote", name: "A Remote Desktop With a Long Name", treatment: .turnsShortcutsOff),
                 ]
             }),
+            ("layout", page(.layoutKeys, SettingsStore(defaults: nil))),
+            ("layout-changed", layout { $0.modifiers = [.control, .command] }),
+            ("layout-off", layout { $0.modifiers = nil }),
+            ("layout-recording", page(.layoutKeys, SettingsStore(defaults: nil), ShortcutRecorder(recording: .layout, held: [.control, .command]))),
+            ("layout-refused", page(.layoutKeys, SettingsStore(defaults: nil), ShortcutRecorder(
+                recording: .layout, refusal: "Use at least two of ⌃, ⌥ and ⌘. With one, arrow keys move the text cursor or switch desktops."
+            ))),
+            ("layout-held-elsewhere", page(.layoutKeys, SettingsStore(defaults: nil), recorderWithHeldLayoutKeys())),
+            ("layout-no-permission", page(.layoutKeys, SettingsStore(defaults: nil), recorderWhileOff(needsPermission: true))),
             ("exceptions-many", switcher(.exceptions) {
                 $0.exceptions = (1...14).map { AppException(bundleID: "com.example.app\($0)", name: "App \($0)") }
             }),
@@ -416,7 +438,7 @@ enum SnapshotRunner {
     private static func renderOnboarding(accessibility: Bool, running: Bool, otherSwitcher: String?, recording: Permissions.ScreenRecording, appearance: NSAppearance, to url: URL) -> Bool {
         let hosted = NSHostingView(rootView: OnboardingContent(
             accessibilityGranted: accessibility, isSwitcherRunning: running,
-            shortcut: SwitcherSettings.defaultShortcut, otherSwitcher: otherSwitcher,
+            shortcut: SwitcherSettings.defaultShortcut, layoutModifiers: LayoutSettings.defaultModifiers, otherSwitcher: otherSwitcher,
             screenRecording: recording,
             requestAccessibility: {}, requestScreenRecording: {}, restart: {}, retry: {}, changeShortcut: {}, quitOtherSwitcher: {}
         ))

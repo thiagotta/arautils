@@ -5,6 +5,7 @@ import AraPlatform
 import CaptureCore
 import CapturePlatform
 import Combine
+import LayoutCore
 import SwiftUI
 import SwitcherCore
 import SwitcherPlatform
@@ -12,13 +13,14 @@ import UniformTypeIdentifiers
 
 /// The pages of the settings: the app itself, then those of each utility.
 enum SettingsCategory: String, CaseIterable {
-    case general, shortcuts, windows, search, exceptions, captureShortcuts, capture
+    case general, shortcuts, windows, search, exceptions, layoutKeys, captureShortcuts, capture
 
     /// The utility a page belongs to; nil for the app itself.
     var utility: String? {
         switch self {
         case .general: nil
         case .shortcuts, .windows, .search, .exceptions: Self.switcher
+        case .layoutKeys: "Window Layout"
         case .captureShortcuts, .capture: "Screenshots"
         }
     }
@@ -31,6 +33,7 @@ enum SettingsCategory: String, CaseIterable {
         case .windows: "Windows"
         case .search: "Search"
         case .exceptions: "Exceptions"
+        case .layoutKeys: "Keyboard"
         case .captureShortcuts: "Shortcuts"
         case .capture: "Capture"
         }
@@ -43,6 +46,7 @@ enum SettingsCategory: String, CaseIterable {
         case .windows: "rectangle.on.rectangle"
         case .search: "magnifyingglass"
         case .exceptions: "nosign.app"
+        case .layoutKeys: "rectangle.split.2x1"
         case .captureShortcuts: "keyboard"
         case .capture: "camera.viewfinder"
         }
@@ -251,6 +255,7 @@ struct SettingsDetail: View {
             case .windows: WindowsPage(store: store)
             case .search: Section { BrowserTabRows(isOn: $store.switcher.findsTabs, browsers: browsers, actions: actions) }
             case .exceptions: Section { ExceptionRows(exceptions: $store.switcher.exceptions) }
+            case .layoutKeys: LayoutPage(store: store, recorder: recorder, showPermissions: actions.showPermissions)
             case .captureShortcuts, .capture:
                 CapturePage(
                     part: navigation.category == .capture ? .options : .shortcuts, store: store, recorder: recorder,
@@ -472,7 +477,7 @@ private struct ShortcutField: View {
 
     var body: some View {
         Button { recorder.start(purpose) } label: {
-            Text(text)
+            Text(purpose == .layout ? layoutText : text)
                 .font(.system(size: 13, weight: isPlaceholder ? .regular : .medium))
                 .foregroundStyle(isPlaceholder ? .secondary : .primary)
                 .frame(minWidth: 120)
@@ -486,13 +491,102 @@ private struct ShortcutField: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isRecording ? "Press a shortcut" : "Shortcut for \(purpose.phrase), \(shortcut?.spoken ?? "none")")
+        .accessibilityLabel(
+            isRecording ? (purpose == .layout ? "Hold the keys and press an arrow key" : "Press a shortcut")
+                : purpose == .layout ? "Keys for arranging windows, \(shortcut.map { $0.modifiers.spoken + " and the arrow keys" } ?? "none")"
+                : "Shortcut for \(purpose.phrase), \(shortcut?.spoken ?? "none")"
+        )
         .accessibilityHint("Records another shortcut")
+    }
+
+    private var layoutText: String {
+        guard isRecording else { return shortcut?.modifiers.arrowsDisplay ?? "Add Keys" }
+        return recorder.held.isEmpty ? "Hold keys, press an arrow" : recorder.held.symbols + " Arrows…"
     }
 
     private var text: String {
         guard isRecording else { return shortcut?.display ?? "Add Shortcut" }
         return recorder.held.isEmpty ? "Press a shortcut" : recorder.held.symbols + "…"
+    }
+}
+
+/// The keys that arrange windows, and what each arrow does.
+private struct LayoutPage: View {
+    @ObservedObject var store: SettingsStore
+    @ObservedObject var recorder: ShortcutRecorder
+    let showPermissions: () -> Void
+
+    private var modifiers: Modifiers? { store.layout.modifiers }
+    private var isRecording: Bool { recorder.recording == .layout }
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                HStack(spacing: Tokens.Space.sm) {
+                    if !recorder.isRecording { buttons }
+                    ShortcutField(purpose: .layout, shortcut: modifiers.map(LayoutSettings.combo(for:)), recorder: recorder)
+                }
+            } label: {
+                Text("Arrange the window in front")
+                if let refusal = recorder.refusal, recorder.refusedScope == .layout {
+                    Text.problem(refusal, .red)
+                } else if isRecording {
+                    Text("Hold the keys and press an arrow key. Escape cancels.")
+                } else if recorder.needsPermission() {
+                    Text.problem("Works once AraUtils may use Accessibility.", .orange)
+                    Button("Allow…", action: showPermissions).controlSize(.small)
+                } else if recorder.offReason() != nil {
+                    Text.problem("Works once window switching is on.", .orange)
+                } else {
+                    Text("Hold these keys and press an arrow key.")
+                    if let warning { Text.problem(warning, .orange) }
+                }
+            }
+        }
+        if let modifiers {
+            Section {
+                legend("Left or right half, then on to the next screen", modifiers.symbols + " ←  →", "\(modifiers.spoken) Left Arrow, Right Arrow")
+                legend("Fill the screen, or the top quarter of a half", modifiers.symbols + " ↑", "\(modifiers.spoken) Up Arrow")
+                legend("Back to before, minimize, or the bottom quarter", modifiers.symbols + " ↓", "\(modifiers.spoken) Down Arrow")
+                legend("To the screen in that direction", modifiers.union(.shift).arrowsDisplay, "\(modifiers.union(.shift).spoken) and an arrow key")
+                Text("In the switcher, the same keys arrange the selected window.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Section {
+                Text("Arranging windows with the keyboard is off.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var warning: String? {
+        let held = recorder.layoutUnavailable()
+        guard !held.isEmpty else { return nil }
+        let list = held.map(\.display).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        return "Another app already uses \(list). Quit it or choose other keys."
+    }
+
+    private func legend(_ label: String, _ keys: String, _ spoken: String) -> some View {
+        LabeledContent {
+            Text(keys).foregroundStyle(.secondary).accessibilityLabel(spoken)
+        } label: {
+            Text(label)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        let standard = LayoutSettings.defaultModifiers
+        if modifiers != standard {
+            ShortcutFieldButton(
+                symbol: "arrow.counterclockwise", help: "Use \(standard.arrowsDisplay) again", spoken: "Use \(standard.spoken) and the arrow keys again"
+            ) { recorder.choose(LayoutSettings.combo(for: standard), for: .layout) }
+        }
+        if modifiers != nil {
+            ShortcutFieldButton(symbol: "xmark.circle.fill", help: "Turn off arranging with the keyboard", spoken: "Turn off arranging with the keyboard") {
+                recorder.choose(nil, for: .layout)
+            }
+        }
     }
 }
 

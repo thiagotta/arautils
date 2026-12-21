@@ -3,6 +3,7 @@ import AraCore
 import AraPlatform
 import CaptureCore
 import Combine
+import LayoutCore
 import SwitcherCore
 import SwitcherPlatform
 
@@ -11,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissions = Permissions()
     private let switcher = SwitcherFeature()
     private let capture = CaptureFeature()
+    private let layout = LayoutFeature()
     private let status = SetupStatus()
     private let settings = SettingsStore(defaults: .standard)
     private let recorder = ShortcutRecorder()
@@ -43,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.switcher.setOwnWindows(self.windows)
         }
         switcher.recoverShortcuts()
+        connectLayout()
         connectSettings()
         startCapturing()
         permissions.startMonitoring()
@@ -95,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        layout.shortcuts.stop()
         capture.stop()
         switcher.stop()
     }
@@ -118,6 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             switcher.stop()
         }
+        // They arrange the windows the switcher's catalog knows, so they need it running.
+        if switcher.isRunning { layout.shortcuts.start(settings.layout.modifiers) } else { layout.shortcuts.stop() }
         showStatus()
     }
 
@@ -128,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .compactMap { settings.switcher.shortcuts[$0]?.display }
         status.unavailableCaptures = CaptureKind.allCases.filter(capture.shortcuts.unavailable.contains)
             .compactMap { settings.capture.shortcuts[$0]?.display }
+        layout.shortcuts.setExcepted(switcher.exceptedApp != nil)
         recorder.recheck()
         menuBar?.update(switcherRunning: switcher.isRunning)
     }
@@ -149,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The shortcut was taken while it was free. The menu bar and the setup window say so.
             guard let self else { return }
             self.capture.shortcuts.setRecording(paused)
+            self.layout.shortcuts.setRecording(paused)
             guard !self.switcher.setRecording(paused) else { return }
             self.accessibilityChanged(self.permissions.accessibilityGranted)
         }
@@ -157,10 +165,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var used: [ShortcutPurpose: KeyCombo] = [:]
             for (scope, shortcut) in self.settings.switcher.shortcuts { used[ShortcutPurpose(scope)] = shortcut }
             for (kind, shortcut) in self.settings.capture.shortcuts { used[ShortcutPurpose(kind)] = shortcut }
+            if let modifiers = self.settings.layout.modifiers { used[.layout] = LayoutSettings.combo(for: modifiers) }
             return used
         }
         recorder.isUnavailable = { [weak self] purpose in
             guard let self else { return false }
+            if purpose == .layout { return !self.layout.shortcuts.unavailable.isEmpty }
             return purpose.scope.map(self.switcher.unavailable.contains) ?? purpose.capture.map(self.capture.shortcuts.unavailable.contains) ?? false
         }
         recorder.offReason = { [weak self] in
@@ -172,9 +182,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recorder.needsPermission = { [weak self] in self.map { !$0.permissions.accessibilityGranted } ?? false }
         recorder.use = { [weak self] shortcut, purpose in
             guard let self else { return false }
+            if purpose == .layout {
+                self.settings.layout.modifiers = shortcut?.modifiers
+                return true
+            }
             if let scope = purpose.scope { return self.useShortcut(shortcut, for: scope) }
             return purpose.capture.map { self.useShortcut(shortcut, forCapturing: $0) } ?? false
         }
+    }
+
+    private func connectLayout() {
+        layout.windows = LayoutFeature.Windows(
+            focused: { [weak self] in self?.switcher.focusedWindow },
+            element: { [weak self] in self?.switcher.element(for: $0) },
+            rescan: { [weak self] in self?.switcher.rescan($0) },
+            switcher: { [weak self] key in self?.switcher.arrangeSelected(key.arrow, otherScreen: key.otherScreen) ?? false }
+        )
+        switcher.arranger = layout
+        switcher.onWindowsChanged = { [weak self] in self?.layout.windowsChanged(alive: $0) }
+        recorder.layoutUnavailable = { [weak self] in self?.layout.shortcuts.unavailable ?? [] }
+        // Emits the current value immediately, then every change.
+        settings.$layout
+            .removeDuplicates()
+            .sink { [weak self] in
+                guard let self else { return }
+                self.switcher.layoutModifiers = $0.modifiers
+                self.layout.shortcuts.set($0.modifiers)
+                self.showStatus()
+            }
+            .store(in: &subscriptions)
     }
 
     private func startCapturing() {

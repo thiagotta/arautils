@@ -80,6 +80,11 @@ public final class SwitcherKeyboard: SessionInput {
     public var onAction: (@MainActor (WindowAction) -> Void)?
     public var onSearch: (@MainActor () -> Void)?
     public var onHoldChanged: (@MainActor (Bool) -> Void)?
+    /// A layout key during a session that needs a key of its own, because the hold modifiers are
+    /// not among the layout modifiers: the arrow, and whether ⇧ was held.
+    public var onArrange: (@MainActor (Arrow, Bool) -> Void)?
+    /// Held with the arrows to arrange windows; nil when that is off.
+    public var layoutModifiers: Modifiers?
     /// Escape cancelled a drag that went on in another app after the switcher: the app and the
     /// window the drag came from.
     public var onDragCancelled: (@MainActor (pid_t, CGWindowID?) -> Void)?
@@ -151,7 +156,9 @@ public final class SwitcherKeyboard: SessionInput {
             let shiftWentDown = modifiers.contains(.shift) && !self.isShiftDown
             self.isShiftDown = modifiers.contains(.shift)
             self.onHoldChanged?(modifiers.contains(self.hold))
-            if shiftWentDown, !self.sessionKeys.isEmpty {
+            // With a layout modifier the switcher does not hold, ⇧ belongs to a layout key.
+            let isLayoutKey = self.layoutModifiers.map { !$0.subtracting(self.hold).isDisjoint(with: modifiers) } ?? false
+            if shiftWentDown, !self.sessionKeys.isEmpty, !isLayoutKey {
                 // A ⇥ still held down must not go on stepping forward.
                 self.repeater.stop()
                 self.onStepBack?()
@@ -238,6 +245,20 @@ public final class SwitcherKeyboard: SessionInput {
             // ⌘W out of habit would otherwise reach the app in front as ⌥⌘W, which closes all its
             // windows.
             add(keyCode, repeats: false, withCommand: true) { [weak self] in self?.onAction?(action) }
+        }
+        if let layout = layoutModifiers, !hold.isSubset(of: layout) {
+            // Otherwise the layout keys themselves are pressed, and the switcher gets them from there.
+            let modifiers = layout.union(hold)
+            for arrow in Arrow.allCases {
+                for otherScreen in [false, true] {
+                    let combo = KeyCombo(keyCode: arrow.keyCode, modifiers: otherScreen ? modifiers.union(.shift) : modifiers)
+                    let registration = hotkeys.register(combo) { [weak self] _ in
+                        self?.repeater.stop()
+                        self?.onArrange?(arrow, otherScreen)
+                    }
+                    if let registration { sessionKeys.append(registration) }
+                }
+            }
         }
         // A shortcut chosen before there was a search may use the same key, and then comes first.
         if let keyCode = KeyboardLayout.keyCode(for: Self.searchKey), shortcuts[scope]?.keyCode != keyCode {

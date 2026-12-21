@@ -3,6 +3,7 @@ import AraCore
 import AraPlatform
 import CaptureCore
 import Combine
+import LayoutCore
 import SwitcherCore
 import SwitcherPlatform
 
@@ -47,6 +48,8 @@ final class ShortcutRecorder: ObservableObject {
     var shortcuts: () -> [ShortcutPurpose: KeyCombo] = { [:] }
     /// Whether macOS did not give us the shortcut that is set.
     var isUnavailable: (ShortcutPurpose) -> Bool = { _ in false }
+    /// The layout keys that another app holds.
+    var layoutUnavailable: () -> [KeyCombo] = { [] }
 
     /// Why no shortcut of the switcher works at the moment, if that is so.
     var offReason: () -> String? = { nil }
@@ -178,6 +181,12 @@ final class ShortcutRecorder: ObservableObject {
             cancel()
             return false
         }
+        var combo = combo
+        if scope == .layout {
+            // Only the modifiers count; any arrow completes them, other keys are not for this.
+            guard Arrow(keyCode: combo.keyCode) != nil else { return true }
+            combo = LayoutSettings.combo(for: combo.modifiers)
+        }
         if let reason = reason(against: combo, for: scope, checksKeyboard: true) {
             refuse(reason)
             return true
@@ -195,7 +204,8 @@ final class ShortcutRecorder: ObservableObject {
         let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.release != nil else { return }
-                if !self.system.isKeyDown(combo.keyCode) {
+                let keys = scope == .layout ? Arrow.allCases.map(\.keyCode) : [combo.keyCode]
+                if !keys.contains(where: self.system.isKeyDown) {
                     self.stop()
                     self.choose(combo, for: scope)
                 } else if ProcessInfo.processInfo.systemUptime > deadline {
@@ -212,9 +222,11 @@ final class ShortcutRecorder: ObservableObject {
     /// count only for new ones, not for going back to a default.
     private func reason(against combo: KeyCombo, for purpose: ShortcutPurpose, checksKeyboard: Bool = false) -> String? {
         let used = shortcuts()
+        if purpose == .layout { return layoutReason(against: combo.modifiers, used: used, checksKeyboard: checksKeyboard) }
+        let layoutModifiers = used[.layout]?.modifiers
         // ⇧ with a shortcut of the switcher steps backwards.
         func collides(_ other: ShortcutPurpose) -> Bool {
-            guard other != purpose, let theirs = used[other], (other.scope == nil) != (purpose.scope == nil) else { return false }
+            guard other != purpose, other != .layout, let theirs = used[other], (other.scope == nil) != (purpose.scope == nil) else { return false }
             return other.scope == nil ? [combo, combo.adding(.shift)].contains(theirs) : [theirs, theirs.adding(.shift)].contains(combo)
         }
         var reason: String?
@@ -222,7 +234,8 @@ final class ShortcutRecorder: ObservableObject {
             let others = Dictionary(uniqueKeysWithValues: used.compactMap { key, value in key.scope.map { ($0, value) } })
             reason = ShortcutRules.problem(
                 with: combo, for: scope, others: others, actionKeys: checksKeyboard ? Set(system.actionKeys()) : [],
-                letterKeys: checksKeyboard ? system.letterKeys() : [], system: checksKeyboard ? keptByMacOS : []
+                letterKeys: checksKeyboard ? system.letterKeys() : [], system: checksKeyboard ? keptByMacOS : [],
+                layoutModifiers: layoutModifiers
             ).map { Self.reason($0, combo) }
         } else if let kind = purpose.capture {
             let others = Dictionary(uniqueKeysWithValues: used.compactMap { key, value in key.capture.map { ($0, value) } })
@@ -232,8 +245,36 @@ final class ShortcutRecorder: ObservableObject {
             ).map { Self.reason($0, combo) }
         }
         if let reason { return reason }
+        if let layoutModifiers, LayoutSettings.combos(for: layoutModifiers).contains(combo) {
+            return "\(combo.display) is already used for arranging windows."
+        }
         return ShortcutPurpose.allCases.first(where: collides).flatMap { other in
             used[other].map { "\($0.display) is already used for \(other.phrase)." }
+        }
+    }
+
+    private func layoutReason(against modifiers: Modifiers, used: [ShortcutPurpose: KeyCombo], checksKeyboard: Bool) -> String? {
+        let switcher = used.compactMap { $0.key.scope == nil ? nil : $0.value }
+        // ⇧ with a switcher shortcut steps backwards, so that is in use, too.
+        let others = Set(used.flatMap { purpose, combo -> [KeyCombo] in
+            switch purpose {
+            case .layout: []
+            case _ where purpose.scope != nil: [combo, combo.adding(.shift)]
+            default: [combo]
+            }
+        })
+        let problem = LayoutSettings.problem(
+            with: modifiers, switcherModifiers: switcher.map(\.modifiers), others: others, system: checksKeyboard ? keptByMacOS : []
+        )
+        return problem.map { problem in
+            switch problem {
+            case .needsTwoModifiers: "Use at least two of ⌃, ⌥ and ⌘. With one, arrow keys move the text cursor or switch desktops."
+            case .includesShift: "Leave out ⇧. It moves windows to another screen."
+            case .usedBySwitcher(let held): "The switcher uses \(held.symbols) with arrow keys to move between rows."
+            case .usedByAraUtils(let combo):
+                "\(combo.display) is already used for \(used.first { $0.value == combo || $0.value.adding(.shift) == combo }?.key.phrase ?? "something else")."
+            case .usedByMacOS(let combo): "macOS already uses \(combo.display)."
+            }
         }
     }
 
@@ -290,6 +331,7 @@ final class ShortcutRecorder: ObservableObject {
         case .usedFor(let other): "\(combo.display) is already used for \(other.phrase)."
         case .usedByMacOS(let used): "macOS already uses \(used.display)."
         case .everyday: "Most apps need \(combo.display) themselves. Add ⌥ or ⌃."
+        case .usedForLayout(let modifiers): "\(modifiers.symbols) with the arrow keys arranges windows. Choose other keys here, or under Window Layout."
         }
     }
 }

@@ -143,6 +143,8 @@ Titled window of 680 × 480 pt that never changes size, with a sidebar of 180 pt
 
 Shortcut field: 120 pt minimum, radius 6, symbols in the order ⌃⌥⇧⌘. While recording it has an accent ring and shows the modifiers as they go down. Without a shortcut it says "Add Shortcut" in the secondary colour. A button before it goes back to the default (↺) or removes the shortcut (✕). Problems that need attention but do not stop anything have an orange symbol.
 
+Legend rows: a label in `type.body` and, at the trailing end, the keys in `secondaryLabelColor`, as on Window Layout › Keyboard; a closing caption line in `type.caption`. The field for keys held with the arrows says "⌃⌥ Arrows", and "Add Keys" when empty, since it records modifiers rather than one shortcut.
+
 ### Windows and the Dock
 
 Any ordinary window goes through `AppWindows`: while one is open, AraUtils is in the Dock, ⌘⇥ and its own switcher. A button that leads to System Settings brings its window back once the thing is allowed (`ReturnTrip`), above the others but without taking the keyboard.

@@ -37,6 +37,14 @@ final class SwitcherFeature {
     var onOpen: (() -> Void)?
     /// Called when any of this changed by itself.
     var onStatusChange: (() -> Void)?
+    /// Arranges the selected window with the layout keys.
+    weak var arranger: WindowArranging?
+    /// The windows that are open, whenever that may have changed.
+    var onWindowsChanged: ((Set<WindowID>) -> Void)?
+    /// Held with the arrows to arrange windows; nil when that is off.
+    var layoutModifiers: Modifiers? {
+        didSet { keyboard.layoutModifiers = layoutModifiers }
+    }
 
     private static let takenKey = "switcher.takenShortcuts"
 
@@ -74,13 +82,17 @@ final class SwitcherFeature {
         )
         let coordinator = SwitcherCoordinator(
             catalog: source, presenter: panel, focuser: focuser, input: keyboard, scheduler: scheduler,
-            thumbnails: thumbnails, actions: actor, screens: screens, tabs: tabs, badges: badges, files: files
+            thumbnails: thumbnails, actions: actor, screens: screens, tabs: tabs, badges: badges, files: files,
+            arranger: arranger
         )
         self.coordinator = coordinator
         applySettings()
 
         source.onAppTracked = { [icons] application in icons.warm(application) }
-        source.onChange = { [weak coordinator] in coordinator?.catalogDidChange() }
+        source.onChange = { [weak self, weak coordinator, source] in
+            coordinator?.catalogDidChange()
+            self?.onWindowsChanged?(Set(source.orderedWindows.map(\.id)))
+        }
         keyboard.onTrigger = { [weak self, weak coordinator] direction, scope, time in
             self?.onOpen?()
             coordinator?.trigger(direction, scope: scope, pressedAt: time)
@@ -90,6 +102,7 @@ final class SwitcherFeature {
         keyboard.onMoveRows = { [weak coordinator] delta in coordinator?.moveRows(delta) }
         keyboard.onCancel = { [weak coordinator] in coordinator?.cancel() }
         keyboard.onAction = { [weak coordinator] action in coordinator?.act(action) }
+        keyboard.onArrange = { [weak coordinator] arrow, otherScreen in _ = coordinator?.arrange(arrow, otherScreen: otherScreen) }
         keyboard.onHoldChanged = { [weak coordinator] isDown in coordinator?.holdChanged(isDown: isDown) }
         keyboard.onDragCancelled = { [source] app, window in
             // Back to where the drag came from, as macOS does when Escape cancels one.
@@ -136,6 +149,23 @@ final class SwitcherFeature {
     func search() {
         onOpen?()
         coordinator?.openSearch()
+    }
+
+    // MARK: For arranging windows
+
+    /// The focused window of the app in front, as the catalog knows it.
+    var focusedWindow: WindowSnapshot? {
+        guard isRunning, let id = source.focusedWindow else { return nil }
+        return source.orderedWindows.first { $0.id == id }
+    }
+
+    func element(for window: WindowID) -> AXUIElement? { source.element(for: window) }
+
+    func rescan(_ pid: Int32) { source.rescan(pid) }
+
+    /// Offers a layout key to the open switcher. Returns whether its panel is showing and took it.
+    func arrangeSelected(_ arrow: Arrow, otherScreen: Bool) -> Bool {
+        coordinator?.arrange(arrow, otherScreen: otherScreen) ?? false
     }
 
     /// Lists the open windows of AraUtils itself.

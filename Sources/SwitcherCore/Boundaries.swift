@@ -103,6 +103,13 @@ public protocol WindowActing: AnyObject {
     func perform(_ action: WindowAction, on window: WindowSnapshot, completion: @escaping @MainActor (Bool) -> Void)
 }
 
+/// Arranges windows with the layout keys. What really happened shows in the window itself.
+@MainActor
+public protocol WindowArranging: AnyObject {
+    /// `completion` is called once, with false when the window cannot be arranged that way.
+    func arrange(_ arrow: Arrow, otherScreen: Bool, window: WindowSnapshot, completion: @escaping @MainActor (Bool) -> Void)
+}
+
 /// The keyboard side of a session: keys that exist only while a session is open, and the
 /// physical state of the hold modifier.
 @MainActor

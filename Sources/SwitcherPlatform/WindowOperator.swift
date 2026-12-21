@@ -34,6 +34,9 @@ public final class WindowOperator: WindowActing {
             let isFree = NSApp.modalWindow == nil
             if isFree { NSApp.ownWindow(window)?.close() }
             finish(action, window.pid, accepted: isFree, completion)
+        case .arrange:
+            // The layout keys have their own arranger.
+            finish(action, window.pid, accepted: false, completion)
         case .close, .minimize, .fullscreen:
             // Windows of AraUtils have no element, and can do neither of the other two.
             guard let element = element(window.id).map(AXElement.init) else {
@@ -105,7 +108,7 @@ public final class WindowOperator: WindowActing {
         case .fullscreen:
             guard !window.isMinimized else { return false }
             return set("AXFullScreen", to: !window.isFullscreen, on: element)
-        case .hideApp, .quitApp:
+        case .hideApp, .quitApp, .arrange:
             return false
         }
     }

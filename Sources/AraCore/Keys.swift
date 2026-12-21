@@ -43,3 +43,31 @@ public struct KeyCombo: Hashable, Sendable {
         KeyCombo(keyCode: keyCode, modifiers: modifiers.union(extra))
     }
 }
+
+/// An arrow key, for features that act in a direction.
+public enum Arrow: CaseIterable, Hashable, Sendable {
+    case left, right, up, down
+
+    public var keyCode: UInt32 {
+        switch self {
+        case .left: KeyCode.leftArrow
+        case .right: KeyCode.rightArrow
+        case .up: KeyCode.upArrow
+        case .down: KeyCode.downArrow
+        }
+    }
+
+    public init?(keyCode: UInt32) {
+        guard let arrow = Self.allCases.first(where: { $0.keyCode == keyCode }) else { return nil }
+        self = arrow
+    }
+
+    public var symbol: String {
+        switch self {
+        case .left: "←"
+        case .right: "→"
+        case .up: "↑"
+        case .down: "↓"
+        }
+    }
+}

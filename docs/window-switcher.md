@@ -15,6 +15,7 @@ How to use the switcher. What is done and what comes next is in the [roadmap](ro
 | W, M, F while holding ⌥ | Close (with its tabs), minimise or make full screen the selected window |
 | H, Q while holding ⌥ | Hide or quit its app |
 | S while holding ⌥ | [Search](#search) |
+| ⌃ + arrow while holding ⌥ | Arrange the selected window: a half, a quarter, the whole screen; with ⇧ another screen ([window layout](window-layout.md)) |
 
 After an action the ring is grey, and releasing ⌥ leaves you where you were.
 

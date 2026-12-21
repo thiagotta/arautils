@@ -152,3 +152,15 @@ import Testing
         #expect(Modifiers([.command, .option]).spoken == "Option Command")
     }
 }
+
+@Suite struct LayoutModifierRuleTests {
+    @Test func switcherShortcutsThatIncludeTheLayoutModifiersAreRefused() {
+        let controlOptionTab = KeyCombo(keyCode: KeyCode.tab, modifiers: [.control, .option])
+        #expect(ShortcutRules.problem(with: controlOptionTab, layoutModifiers: [.control, .option]) == .usedForLayout([.control, .option]))
+        let all = KeyCombo(keyCode: KeyCode.tab, modifiers: [.control, .option, .command])
+        #expect(ShortcutRules.problem(with: all, layoutModifiers: [.control, .option]) == .usedForLayout([.control, .option]))
+        #expect(ShortcutRules.problem(with: SwitcherSettings.defaultShortcut, layoutModifiers: [.control, .option]) == nil)
+        #expect(ShortcutRules.problem(with: controlOptionTab, layoutModifiers: nil) == nil)
+    }
+}
+

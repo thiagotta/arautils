@@ -46,6 +46,7 @@ enum LiveCheck {
         if CommandLine.arguments.contains(settingsOnly) { return await checkSettingsWindow() }
         if CommandLine.arguments.contains(dragOnly) { return await checkDragging() }
         if CommandLine.arguments.contains(searchOnly) { return await checkSearchPanel() }
+        if CommandLine.arguments.contains(layoutOnly) { return await checkLayout() }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: testApp).first else {
             return report(false, "The test app is running")
         }

@@ -20,6 +20,18 @@ Each iteration is one OpenSpec change that goes through the `ux-design` gates an
 | 8 | `switcher-polish` | Dock badges, apps without windows (in the search, optionally in the list), one tile per window with macOS tabs, dragging through the switcher and files onto a tile | Done; confirmed in use (the switcher sometimes stayed on screen after a drag, not explained; logged) |
 | 8a | `switcher-extras` | Left over from 8, only if wanted: a large preview of the selected window, opening with a trackpad gesture (needs a private framework and collides with the swipes of macOS) | Open |
 
+## Window layout
+
+Arranging windows with the keyboard, modelled on Windows' Win + arrow keys. See [window-layout.md](window-layout.md).
+
+| # | Change | Scope | Status |
+|---|---|---|---|
+| 12 | `window-layout` | ⌃⌥ + arrows for halves, quarters and fill, on to the next screen across shared edges, ⇧ to another screen, back to before; in the switcher for the selected window; Window Layout › Keyboard page | In progress |
+| 13 | `window-layout-drag` | Hold a modifier while dragging a window: drop zones on every edge, shared ones included | Planned |
+| 13a | `window-layout-assist` | After a snap, offer other windows for the other half, through the switcher; only if wanted | Open |
+
+Moving windows to another desktop was considered and dropped: macOS has no public way, and the workarounds take the user along.
+
 ## Screenshot tools
 
 In the spirit of Shottr: instant capture, precise selection, quick annotation, nothing in the way. Their steps, from the basics to the advanced ones, are in their own [roadmap](screen-capture-roadmap.md).

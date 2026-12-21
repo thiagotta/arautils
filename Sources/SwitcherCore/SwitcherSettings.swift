@@ -137,6 +137,9 @@ public enum ShortcutRules {
         case usedByMacOS(KeyCombo)
         /// ⌘ and a letter, such as ⌘C: nearly every app needs these.
         case everyday
+        /// Its modifiers include those that arrange windows with the arrow keys, which the
+        /// switcher uses to move between rows.
+        case usedForLayout(Modifiers)
     }
 
     private static let navigationKeys: Set<UInt32> = [
@@ -149,13 +152,16 @@ public enum ShortcutRules {
     ///   - system: the shortcuts macOS uses itself and cannot give up.
     ///   - scope: what the shortcut is for.
     ///   - others: all shortcuts in use; the one for `scope` is about to be replaced.
+    ///   - layoutModifiers: those held with the arrows to arrange windows, if that is on.
     public static func problem(
-        with combo: KeyCombo, for scope: SwitcherScope = .allWindows, others: [SwitcherScope: KeyCombo] = [:], actionKeys: Set<UInt32> = [], letterKeys: Set<UInt32> = [], system: Set<KeyCombo> = []
+        with combo: KeyCombo, for scope: SwitcherScope = .allWindows, others: [SwitcherScope: KeyCombo] = [:], actionKeys: Set<UInt32> = [], letterKeys: Set<UInt32> = [], system: Set<KeyCombo> = [],
+        layoutModifiers: Modifiers? = nil
     ) -> Problem? {
         if combo.modifiers.isDisjoint(with: [.command, .option, .control]) { return .needsModifier }
         if combo.modifiers.contains(.shift) { return .includesShift }
         if navigationKeys.contains(combo.keyCode) || actionKeys.contains(combo.keyCode) { return .usedInSwitcher }
         if let other = SwitcherScope.allCases.first(where: { $0 != scope && others[$0] == combo }) { return .usedFor(other) }
+        if let layoutModifiers, layoutModifiers.isSubset(of: combo.modifiers) { return .usedForLayout(layoutModifiers) }
         if let used = [combo, combo.adding(.shift)].first(where: system.contains) { return .usedByMacOS(used) }
         if combo.modifiers == .command, letterKeys.contains(combo.keyCode) { return .everyday }
         return nil

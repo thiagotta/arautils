@@ -37,6 +37,24 @@ Hold ⌥, press ⇥, let go: you are in the window you wanted. Not just the app,
 </picture>
 </div>
 
+## Window layout
+
+Hold ⌃⌥ and press an arrow: the window in front takes half the screen, a quarter or all of it. Press again to carry it on to the next screen.
+
+- **Like Win + arrow keys.** ← → for halves, ↑ to fill, ↓ to go back. Halves become quarters with ↑ and ↓.
+- **Across screens.** Over shared edges too, where dragging slides onto the next screen. Add ⇧ to send a window straight to the screen in that direction.
+- **Back to before** with the opposite arrow.
+- **From the switcher**, for the selected window.
+
+[All keys and options →](docs/window-layout.md)
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/layout-dark.png">
+  <img src="docs/images/layout-light.png" width="560" alt="The Window Layout settings: the keys ⌃⌥ Arrows and what each arrow does">
+</picture>
+</div>
+
 ## Screenshots
 
 Press ⇧⌘2, drag over what you want to show, paste it. The screen stands still while you choose.

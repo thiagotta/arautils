@@ -19,6 +19,8 @@ AraUtils (executable)        composition root, menu bar, onboarding, snapshot mo
  │   └─ AraPlatform          hotkeys, modifier watcher,        │ SwitcherCore
  │                           permissions, private symbols     ─┘
  ├─ SwitcherCore             catalog, session machine, coordinator, layout (pure)
+ ├─ LayoutPlatform           screens, window mover (AX)        ─ used by the executable
+ ├─ LayoutCore               placements, planner, memory, settings (pure)
  ├─ CaptureUI                overlay, confirmation (AppKit)   ─┐ implement protocols from
  ├─ CapturePlatform          freezing, windows, PNG, files    ─┘ CaptureCore
  ├─ CaptureCore              session machine, geometry, settings, coordinator (pure)
@@ -37,6 +39,8 @@ Dependency rule: `*Core` modules import only `AraCore` (and Foundation/CoreGraph
 | `SwitcherCore` | `WindowCatalog`, `WindowAdmission`, `SwitcherMachine`, `SwitcherCoordinator`, `WindowAction`, `SwitcherSettings`, `SwitcherScope`, `WindowFilter`, `AppException`, `ShortcutRules`, `TileLayout`, `SearchLayout`, `WindowSearch`, `BrowserWindowPairing`, `SpaceLayout`, `WindowReconciler`, `FocusRepair`, `DockBadge`, boundary protocols | unit tests (the bulk of the suite) |
 | `SwitcherPlatform` | `AXWindowSource`, `SpaceService`, `ScreenLocator`, `WindowFocuser`, `WindowOperator`, `ThumbnailService`, `AppIconCache`, `BrowserScripting`, `BrowserTabService`, `BrowserAccess`, `DockBadges`, `FileOpener` | live; browser scripting against a fake browser |
 | `SwitcherUI` | `SwitcherPanelController`, `TileView`, `SearchFieldView`, `TabRowView`, `SearchKeyboard`, fixtures | snapshot gallery |
+| `LayoutCore` | `LayoutScreen`, `Placement`, `LayoutGeometry`, `LayoutPlanner`, `LayoutMemory`, `LayoutSettings` | unit tests (every cell of the key table) |
+| `LayoutPlatform` | `LayoutScreens` (AppKit and WindowServer frames), `WindowMover` (Accessibility, off the main thread) | unit tests for the conversion; live check |
 | `CaptureCore` | `CaptureMachine`, `CaptureCoordinator`, `SelectionGeometry`, `WindowChoice`, `CaptureSettings`, `CaptureShortcutRules`, `CaptureFileName`, `CaptureNotice`, boundary protocols | unit tests |
 | `CapturePlatform` | `ScreenFreezer`, `SystemScreen`, `PNGEncoder`, `Clipboard`, `CaptureStore`, `Interruptions` | unit tests for encoding, clipboard and files; live check |
 | `CaptureUI` | `CaptureOverlayController`, `OverlayView`, `CaptureNoticeController`, fixtures | snapshot gallery; tests for the size label |
@@ -79,6 +83,23 @@ An app without windows is a `WindowSnapshot` with `isApp` and an id made from it
 macOS lists only the front tab of a window with tabs, except while it is minimised; `WindowReconciler.tabsBehind` then tells the others by their missing entry in the census.
 
 `DockBadges` reads the Dock's accessibility tree in the background when a session starts and every two seconds while it is open; the panel shows the last known badges until then. The content view takes part in drags of any kind to learn where the pointer is. `FileOpener` finds out in the background which apps open the dragged files, by their names only: looking into a file could make macOS ask for access to its folder.
+
+## Layout data flow
+
+```
+ Carbon hot keys ─► LayoutShortcuts ─► LayoutFeature ─┬─► switcher open? SwitcherCoordinator.arrange (selected window)
+                                                      └─► focused window from the catalog
+                                                            │ frame from the WindowServer, screens from NSScreen
+                                                            ▼
+                                       LayoutMemory.situation ─► LayoutPlanner.step ─► WindowMover (background)
+                                                            ▲                                   │
+                                                            └──────── frame received ◄──────────┘
+```
+
+- A press asks no app anything on the main thread: the focused window comes from the catalog, its frame from the WindowServer (about half a millisecond).
+- `LayoutMemory` recognises a placement by the frame the window last answered with, or by the frame a placement would have. While a request is under way, the next press goes on from where that one was taking the window. Requests for one window run one after the other in `WindowMover`, and one still waiting is replaced by a newer one.
+- In the switcher a press is a `WindowAction.arrange`, so it disarms and re-arms like the other actions. `WindowArranging` is the boundary; `LayoutFeature` implements it.
+- AraUtils' own windows are moved with `NSWindow.setFrame`, never through Accessibility.
 
 ## Capture data flow
 

@@ -2,6 +2,7 @@ import AraCore
 import CaptureCore
 import Combine
 import Foundation
+import LayoutCore
 import ServiceManagement
 import SwitcherCore
 
@@ -23,6 +24,12 @@ final class SettingsStore: ObservableObject {
             for (key, value) in capture.stored { defaults?.set(value, forKey: key) }
         }
     }
+    @Published var layout: LayoutSettings {
+        didSet {
+            guard layout != oldValue else { return }
+            for (key, value) in layout.stored { defaults?.set(value, forKey: key) }
+        }
+    }
     @Published var showsMenuBarIcon: Bool {
         didSet { defaults?.set(showsMenuBarIcon, forKey: Self.menuBarIconKey) }
     }
@@ -32,6 +39,7 @@ final class SettingsStore: ObservableObject {
         self.defaults = defaults
         switcher = SwitcherSettings(reading: { defaults?.object(forKey: $0) })
         capture = CaptureSettings(reading: { defaults?.object(forKey: $0) })
+        layout = LayoutSettings(reading: { defaults?.object(forKey: $0) })
         showsMenuBarIcon = defaults?.object(forKey: Self.menuBarIconKey) as? Bool ?? true
     }
 }

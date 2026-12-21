@@ -236,3 +236,52 @@ import Testing
         #expect(!next.showsMenuBarIcon)
     }
 }
+
+@MainActor @Suite struct LayoutRecordingTests {
+    @Test func anyArrowCompletesTheModifiers() async {
+        let f = Fixture()
+        f.recorder.start(.layout)
+        #expect(f.press(12, [.control, .command]), "a letter is ignored")
+        #expect(f.recorder.isRecording && f.used.isEmpty && f.recorder.refusal == nil)
+        f.press(KeyCode.downArrow, [.control, .command])
+        await f.wait { !f.used.isEmpty }
+        #expect(f.used == [KeyCombo(keyCode: KeyCode.leftArrow, modifiers: [.control, .command])])
+        #expect(f.usedScope == .layout)
+    }
+
+    @Test(arguments: [
+        (Modifiers.option, "Use at least two"),
+        ([.control, .option, .shift], "Leave out ⇧"),
+    ] as [(Modifiers, String)])
+    func refusals(_ modifiers: Modifiers, _ start: String) {
+        let f = Fixture()
+        f.recorder.start(.layout)
+        f.press(KeyCode.leftArrow, modifiers)
+        #expect(f.recorder.refusal?.hasPrefix(start) == true)
+        #expect(f.recorder.isRecording)
+    }
+
+    @Test func theSwitchersModifiersAreRefused() {
+        let f = Fixture()
+        f.recorder.shortcuts = { [.allWindows: KeyCombo(keyCode: KeyCode.tab, modifiers: [.control, .option])] }
+        f.recorder.start(.layout)
+        f.press(KeyCode.leftArrow, [.control, .option])
+        #expect(f.recorder.refusal == "The switcher uses ⌃⌥ with arrow keys to move between rows.")
+    }
+
+    @Test func aSwitcherShortcutWithTheLayoutModifiersIsRefused() {
+        let f = Fixture()
+        f.recorder.shortcuts = { [.layout: KeyCombo(keyCode: KeyCode.leftArrow, modifiers: [.control, .option])] }
+        f.recorder.start(.allWindows)
+        f.press(KeyCode.tab, [.control, .option])
+        #expect(f.recorder.refusal?.hasPrefix("⌃⌥ with the arrow keys arranges windows") == true)
+    }
+
+    @Test func escapeKeepsTheOldModifiers() {
+        let f = Fixture()
+        f.recorder.start(.layout)
+        f.press(KeyCode.escape, [])
+        #expect(f.isIdle && f.used.isEmpty)
+    }
+}
+
