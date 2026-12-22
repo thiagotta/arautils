@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change capture-pin. Update Purpose after archive.
+Keep a capture floating above other windows as a reference while the person works, until they close it.
 
 ## Requirements
 
