@@ -558,6 +558,12 @@ private struct LayoutPage: View {
                 Text("Arranging windows with the keyboard is off.").foregroundStyle(.secondary)
             }
         }
+        Section("Dragging") {
+            Toggle(isOn: $store.layout.dropZones) {
+                Text("Show drop zones when ⇧ is held while dragging a window")
+                Text("Let go over a zone to arrange the window: a corner for a quarter, a side for a half, the top to fill the screen.")
+            }
+        }
     }
 
     private var warning: String? {

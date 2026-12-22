@@ -847,6 +847,34 @@ extension LiveCheck {
         editors.choose(.cover, in: 0)
         await drag(CGPoint(x: 0.55, y: 0.55), CGPoint(x: 0.75, y: 0.7), in: 0)
         guard case .cover(let covered, let fill)? = editors.marks(of: 0).last else { return report(false, "Dragging with the cover adds a cover") }
+        // The added tools, chosen by their keys.
+        key(4)
+        await pause(0.1)
+        report(editors.tools(of: 0)?.chosen == .highlighter && editors.tools(of: 0)?.shown.contains(.highlighter) == true, "H chooses the highlighter, and the pen's button shows it")
+        await drag(CGPoint(x: 0.1, y: 0.8), CGPoint(x: 0.3, y: 0.8), in: 0)
+        if case .highlighter? = editors.marks(of: 0).last { report(true, "Dragging with the highlighter adds a highlight") } else { report(false, "Dragging with the highlighter adds a highlight") }
+        key(1)
+        await pause(0.1)
+        _ = editors.takeDrawTimes()
+        await drag(CGPoint(x: 0.05, y: 0.05), CGPoint(x: 0.5, y: 0.5), in: 0)
+        let spotlightTimes = editors.takeDrawTimes().sorted()
+        if case .spotlight? = editors.marks(of: 0).last { report(true, "S chooses the spotlight, and a drag adds one") } else { report(false, "S chooses the spotlight, and a drag adds one") }
+        key(7)
+        await pause(0.1)
+        _ = editors.takeDrawTimes()
+        await drag(CGPoint(x: 0.6, y: 0.1), CGPoint(x: 0.9, y: 0.3), in: 0)
+        let pixelateTimes = editors.takeDrawTimes().sorted()
+        guard case .pixelate(let pixelated)? = editors.marks(of: 0).last else { return report(false, "X chooses pixelate, and a drag adds a pixelated area") }
+        report(true, "X chooses pixelate, and a drag adds a pixelated area")
+        let annotationMedian = (spotlightTimes + pixelateTimes).sorted().dropFirst((spotlightTimes.count + pixelateTimes.count) / 2).first ?? 1
+        print("  – spotlight and pixelate: \(spotlightTimes.count + pixelateTimes.count) drawings, median \(Int(annotationMedian * 1000)) ms, slowest \(Int(max(spotlightTimes.last ?? 0, pixelateTimes.last ?? 0) * 1000)) ms")
+        report(annotationMedian <= 0.016, "Drawing a spotlight or pixelating takes less than a frame (median)", annotationMedian)
+        key(45)
+        await pause(0.1)
+        await drag(CGPoint(x: 0.2, y: 0.6), CGPoint(x: 0.2, y: 0.6), in: 0)
+        await drag(CGPoint(x: 0.3, y: 0.6), CGPoint(x: 0.3, y: 0.6), in: 0)
+        let steps = editors.marks(of: 0).compactMap { if case .step(let number, _, _, _) = $0 { number } else { nil } }
+        report(steps == [1, 2], "N chooses steps, and two clicks number them 1 and 2")
         // Past the bottom edge: a narrower window leaves room above and below the picture.
         if let window = editors.windows.first, let before = editors.canvas(of: 0)?.size {
             window.setContentSize(NSSize(width: window.contentLayoutRect.width * 0.7, height: window.contentLayoutRect.height))
@@ -878,6 +906,15 @@ extension LiveCheck {
             }
             print("  – under the cover: \(colours.sorted().prefix(4)), fill \(Int(fill.red * 255)) \(Int(fill.green * 255)) \(Int(fill.blue * 255))")
             report(colours.count == 1, "Under the cover there is one colour and nothing of the screen")
+            // The first block of the pixelated area: one colour.
+            var block = Set<String>()
+            for y in stride(from: pixelated.minY + 1, to: pixelated.minY + 11, by: 2) {
+                for x in stride(from: pixelated.minX + 1, to: pixelated.minX + 11, by: 2) {
+                    guard let colour = bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { continue }
+                    block.insert("\(Int(colour.redComponent * 255)) \(Int(colour.greenComponent * 255)) \(Int(colour.blueComponent * 255))")
+                }
+            }
+            report(block.count == 1, "A pixelated block in the result is one colour")
             let corner = bitmap.colorAt(x: 1, y: bitmap.pixelsHigh - 2)
             print("  – result \(bitmap.pixelsWide) × \(bitmap.pixelsHigh), corner of the room alpha \(corner?.alphaComponent ?? -1)")
             report(CGFloat(bitmap.pixelsHigh) > screen.frame.height * scale + 10 && corner?.alphaComponent == 0, "The result has the room, and it is clear")

@@ -101,6 +101,8 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 5. Another window manager running with ⌃⌥ + arrows (Rectangle). → The Keyboard page names the keys it holds; the rest work.
 6. A remote desktop app set to "Turn shortcuts off" in front, ⌃⌥←. → The key reaches it.
 7. Full-screen window, ⌃⌥←. → Alert sound, nothing moves.
+8. Drag a window by its title bar, press ⇧, move to the left edge, a corner, the top, the middle; let go in a corner. → A blue frame for the half, the quarter, the whole screen, none in the middle; the window takes the quarter. ⌃⌥ with the opposite arrow from a half brings back where it was before the drag.
+9. ⇧-drag to select text in a document; drag a window without ⇧ to a screen's edge. → No frame; only macOS's own behaviour.
 
 ## Screen capture
 
@@ -128,3 +130,5 @@ After each of these, ⌘⇥ must open the macOS app switcher again.
 22. Click the picture, circle something with the pen, ⇧-underline, add a cover over text, ⌘Z, ⇧⌘Z, ⌘↩, paste. → The marks, nothing readable under the cover; the corner shows the result.
 23. In the editor, draw, then ⌘W. → It asks; Cancel keeps the marks; Don't Copy closes.
 24. In the editor, draw a pen line past the picture's edge, ⌘Z, again, ⌘↩, paste. → The picture grows with a checkerboard; ⌘Z takes line and room; the pasted room is clear.
+25. In the editor press H, highlight a line of text; N and click three times; S round one area; X over a name; ⌘↩, paste. → Text readable under the band; discs 1, 2, 3; the rest dimmed but the marks bright; blocks where the name was.
+26. Hold the Box button and choose Oval; press R, then O. → The button shows the tool chosen last each time.

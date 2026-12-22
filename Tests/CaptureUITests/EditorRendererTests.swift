@@ -68,4 +68,38 @@ private func pixels(_ image: CGImage) -> [UInt8] {
         #expect(bytes[3] == 255 && bytes[0] == 255)
         #expect(bytes[(159 * 200) * 4 + 3] == 0)
     }
+
+    private func pixel(_ bytes: [UInt8], _ x: Int, _ y: Int) -> [UInt8] { let i = (y * 200 + x) * 4; return Array(bytes[i..<i + 3]) }
+
+    @Test func pixelatingTurnsTheBarIntoBlocksOfTheirAverage() throws {
+        var document = EditorDocument(size: CGSize(width: 100, height: 60))
+        // Two blocks of 12 points across the bar's top edge: half bar, half page in each row of blocks.
+        document.marks = [Mark(id: 1, kind: .pixelate(CGRect(x: 20, y: 14, width: 24, height: 12)))]
+        let bytes = pixels(try #require(EditorRenderer.result(document, image: page(), scale: 2)))
+        let block = (0..<24).flatMap { y in (0..<48).map { x in pixel(bytes, 40 + x, 28 + y) } }
+        #expect(Set(block).count == 2 || Set(block).count == 1, "one colour a block")
+        #expect(!block.contains([0, 0, 0]) && !block.contains([255, 255, 255]), "neither the bar nor the page is left: grey blocks")
+        #expect(pixel(bytes, 120, 50) == [0, 0, 0], "the bar outside the area is as it was")
+    }
+
+    @Test func aSpotlightDimsAroundItButNotTheMarks() throws {
+        var document = EditorDocument(size: CGSize(width: 100, height: 60))
+        document.marks = [
+            Mark(id: 1, kind: .box(CGRect(x: 60, y: 40, width: 30, height: 15), color: .red, size: .thick)),
+            Mark(id: 2, kind: .spotlight(CGRect(x: 0, y: 0, width: 50, height: 30))),
+        ]
+        let bytes = pixels(try #require(EditorRenderer.result(document, image: page(), scale: 2)))
+        #expect(pixel(bytes, 10, 10) == [255, 255, 255], "inside: as it was")
+        #expect(pixel(bytes, 180, 20).allSatisfy { (126...129).contains($0) }, "outside: half as bright")
+        #expect(pixel(bytes, 120, 100) == [255, 59, 48], "the box is not dimmed")
+    }
+
+    @Test func theHighlighterKeepsTextDark() throws {
+        var document = EditorDocument(size: CGSize(width: 100, height: 60))
+        document.marks = [Mark(id: 1, kind: .highlighter([CGPoint(x: 10, y: 25), CGPoint(x: 90, y: 25)], color: .yellow, size: .medium))]
+        let bytes = pixels(try #require(EditorRenderer.result(document, image: page(), scale: 2)))
+        #expect(pixel(bytes, 100, 50) == [0, 0, 0], "the bar stays black")
+        let page = pixel(bytes, 20, 34)
+        #expect(page[0] == 255 && page[2] < 200, "the page under the band is yellowish")
+    }
 }

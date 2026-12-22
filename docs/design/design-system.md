@@ -62,6 +62,10 @@ Single source of truth for visual tokens and reusable patterns. Code reads these
 | Capture edge (`captureEdge`, `captureEdgeOutline`) | white, 1 pt (2 pt under Increase Contrast), with a black hairline outside |
 | Magnifier grid (`captureGrid`) | black at 15% |
 | Clear room in the editor (`editorClearA`, `editorClearB`) | checkerboard of 8-pt squares, white and 88% white, in both appearances |
+| Spotlight dimming (`Marks.spotlightDim`) | black at 50% over the capture outside spotlights; marks are not dimmed |
+| Highlighter (`Marks.highlighterAlpha`) | the mark colour at 45%, multiplied, 12, 20 or 32 pt wide |
+| Pixelate (`Marks.pixelBlock`) | blocks of 12 pt, each the average of its pixels |
+| Drop zone preview (`dropZoneFill`, `dropZoneEdge`) | accent at 20% with a 2-pt accent edge (3 pt under Increase Contrast), radius `tile` |
 
 ### Motion
 

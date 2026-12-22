@@ -50,6 +50,10 @@ public final class CaptureEditorController: CaptureEditing {
     }
     /// For live checks: the marks in an editor.
     public func marks(of index: Int) -> [MarkKind] { open.indices.contains(index) ? open[index].editor.document.marks.map(\.kind) : [] }
+    /// For live checks: the tool chosen, and the tool each toolbar button shows.
+    public func tools(of index: Int) -> (chosen: EditorTool, shown: [EditorTool])? {
+        open.indices.contains(index) ? (open[index].editor.tool, open[index].shownTools) : nil
+    }
     /// For live checks: chooses a tool, as its key would.
     public func choose(_ tool: EditorTool, in index: Int) { if open.indices.contains(index) { open[index].choose(tool) } }
     /// For live checks: how long drag steps took to draw, and forgets them.
@@ -72,7 +76,7 @@ public final class CaptureEditorController: CaptureEditing {
 @MainActor
 final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     /// Wide enough for the whole toolbar.
-    static let minimumSize = NSSize(width: 820, height: 360)
+    static let minimumSize = NSSize(width: 900, height: 360)
 
     let window: NSWindow
     let canvas: EditorCanvas
@@ -81,6 +85,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegat
     private let request: PinRequest
     private let container = EditorContainer()
     private let tools = NSSegmentedControl()
+    /// The tool each button shows: the last chosen of its group.
+    private var shown = EditorTool.groups.map { $0[0] }
+    var shownTools: [EditorTool] { shown }
     private let colors = NSPopUpButton()
     private let sizes = NSSegmentedControl()
     private let history = NSSegmentedControl()
@@ -151,7 +158,13 @@ final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegat
     }
 
     func refresh() {
-        tools.selectedSegment = EditorTool.allCases.firstIndex(of: editor.tool) ?? 0
+        if let group = EditorTool.groups.firstIndex(where: { $0.contains(editor.tool) }) {
+            if shown[group] != editor.tool {
+                shown[group] = editor.tool
+                showTool(in: group)
+            }
+            tools.selectedSegment = group
+        }
         colors.selectItem(at: EditorColor.allCases.firstIndex(of: editor.color) ?? 0)
         sizes.selectedSegment = editor.size.rawValue
         history.setEnabled(editor.canUndo, forSegment: 0)
@@ -272,12 +285,24 @@ final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegat
         let item = NSToolbarItem(itemIdentifier: identifier)
         switch identifier {
         case .tools:
-            tools.segmentCount = EditorTool.allCases.count
+            tools.segmentCount = EditorTool.groups.count
             tools.trackingMode = .selectOne
-            for (index, tool) in EditorTool.allCases.enumerated() {
-                tools.setImage(NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.title), forSegment: index)
-                tools.setToolTip(tool.help, forSegment: index)
+            for (index, group) in EditorTool.groups.enumerated() {
                 tools.setWidth(32, forSegment: index)
+                if group.count > 1 {
+                    let menu = NSMenu()
+                    for tool in group {
+                        let entry = NSMenuItem(title: tool.title, action: #selector(toolPicked(_:)), keyEquivalent: String(tool.key))
+                        entry.keyEquivalentModifierMask = []
+                        entry.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil)
+                        entry.representedObject = tool.rawValue
+                        entry.target = self
+                        menu.addItem(entry)
+                    }
+                    tools.setMenu(menu, forSegment: index)
+                    tools.setShowsMenuIndicator(true, forSegment: index)
+                }
+                showTool(in: index)
             }
             tools.target = self
             tools.action = #selector(toolChosen)
@@ -363,7 +388,20 @@ final class EditorWindowController: NSObject, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
-    @objc private func toolChosen() { choose(EditorTool.allCases[max(0, tools.selectedSegment)]) }
+    @objc private func toolChosen() { choose(shown[max(0, tools.selectedSegment)]) }
+    @objc private func toolPicked(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let tool = EditorTool(rawValue: raw) else { return }
+        choose(tool)
+    }
+
+    /// A button's picture and help for the tool it shows; a shared button names the other tool too.
+    private func showTool(in group: Int) {
+        let tool = shown[group]
+        let others = EditorTool.groups[group].filter { $0 != tool }
+        let description = others.isEmpty ? tool.title : "\(tool.title), with \(others.map(\.title).joined(separator: ", ")) in its menu"
+        tools.setImage(NSImage(systemSymbolName: tool.symbol, accessibilityDescription: description), forSegment: group)
+        tools.setToolTip(([tool.help] + others.map { "hold for \($0.help)" }).joined(separator: " — "), forSegment: group)
+    }
     @objc private func colorChosen() { update { $0.choose(EditorColor.allCases[max(0, colors.indexOfSelectedItem)]) } }
     @objc private func sizeChosen() { update { $0.choose(EditorSize.allCases[max(0, sizes.selectedSegment)]) } }
     @objc private func doneClicked() { done() }
@@ -399,15 +437,23 @@ extension NSToolbarItem.Identifier {
 }
 
 extension EditorTool {
+    /// The toolbar's buttons: variants share one.
+    static let groups: [[EditorTool]] = [[.select], [.crop], [.pen, .highlighter], [.arrow], [.box, .oval], [.text], [.step], [.spotlight], [.cover, .pixelate]]
+
     var symbol: String {
         switch self {
         case .select: "cursorarrow"
         case .crop: "crop"
         case .pen: "pencil"
+        case .highlighter: "highlighter"
         case .arrow: "arrow.up.right"
         case .box: "rectangle"
+        case .oval: "oval"
         case .text: "textformat"
+        case .step: "1.circle"
+        case .spotlight: "flashlight.on.fill"
         case .cover: "rectangle.fill"
+        case .pixelate: "checkerboard.rectangle"
         }
     }
 }
@@ -536,13 +582,16 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         context.clip(to: frame)
         context.translateBy(x: origin.x, y: origin.y)
         context.scaleBy(x: zoom, y: zoom)
-        EditorRenderer.draw(editor.document, image: image, in: context, hiding: editor.typing?.editing)
+        // Covers, spotlights and pixelated areas being drawn stay on the capture, under the other marks.
+        var onCapture: MarkKind?
+        if case .mark(let kind) = editor.draft, kind.staysOnCapture { onCapture = kind }
+        EditorRenderer.draw(editor.document, image: image, in: context, draft: onCapture, hiding: editor.typing?.editing)
         context.restoreGState()
         // What is being drawn may go past the frame, up to the room's edge.
         context.saveGState()
         context.translateBy(x: origin.x, y: origin.y)
         context.scaleBy(x: zoom, y: zoom)
-        if case .mark(let kind) = editor.draft { EditorRenderer.draw(kind, in: context) }
+        if case .mark(let kind) = editor.draft, !kind.staysOnCapture { EditorRenderer.draw(kind, in: context) }
         if let selection = editor.selection, let mark = editor.document.marks.first(where: { $0.id == selection }) {
             let outline = editor.bounds(of: mark.kind).insetBy(dx: -3, dy: -3)
             context.setStrokeColor(NSColor.controlAccentColor.cgColor)
@@ -724,16 +773,39 @@ final class EditorCanvas: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
 extension CaptureFixtures {
     /// An editor window for the snapshot gallery, with marks of every kind; not on screen.
-    public static func editor(crop: Bool = false, selected: Bool = true, typing: Bool = false, cropping: Bool = false, grown: Bool = false) -> NSWindow? {
+    public static func editor(crop: Bool = false, selected: Bool = true, typing: Bool = false, cropping: Bool = false, grown: Bool = false, annotations: Bool = false) -> NSWindow? {
         guard let screen = screen(dark: false), let cut = screen.cropping(to: CGRect(x: 160, y: 200, width: 1200, height: 760)) else { return nil }
         let request = PinRequest(picture: CapturedPicture(image: cut, scale: 2), png: Data(), frame: nil, display: display)
         let controller = EditorWindowController(request)
         controller.update { editor in
+            if annotations {
+                // Each new tool once: a spotlight on the left, steps in it, an oval, a highlight, a pixelated area.
+                editor.choose(.spotlight)
+                editor.pointerDown(at: CGPoint(x: 20, y: 20))
+                editor.pointerUp(at: CGPoint(x: 330, y: 250))
+                editor.choose(.step)
+                for point in [CGPoint(x: 60, y: 60), CGPoint(x: 150, y: 120), CGPoint(x: 260, y: 200)] {
+                    editor.pointerDown(at: point)
+                    editor.pointerUp(at: point)
+                }
+                editor.choose(.oval)
+                editor.pointerDown(at: CGPoint(x: 380, y: 40))
+                editor.pointerUp(at: CGPoint(x: 560, y: 110))
+                editor.choose(.yellow)
+                editor.choose(.highlighter)
+                editor.pointerDown(at: CGPoint(x: 370, y: 170))
+                editor.pointerUp(at: CGPoint(x: 570, y: 170), constrained: true)
+                editor.choose(.pixelate)
+                editor.pointerDown(at: CGPoint(x: 380, y: 260))
+                editor.pointerUp(at: CGPoint(x: 560, y: 330))
+                editor.choose(.highlighter)
+            }
             if crop {
                 editor.choose(.crop)
                 editor.pointerDown(at: CGPoint(x: 40, y: 30))
                 editor.pointerUp(at: CGPoint(x: 520, y: 340))
             }
+            guard !annotations else { return }
             editor.choose(.box)
             editor.pointerDown(at: CGPoint(x: 150, y: 60))
             editor.pointerUp(at: CGPoint(x: 380, y: 140))
@@ -781,7 +853,7 @@ extension CaptureFixtures {
                 editor.pointerDown(at: CGPoint(x: 60, y: 320))
             }
         }
-        controller.window.setContentSize(NSSize(width: 820, height: 460))
+        controller.window.setContentSize(NSSize(width: 900, height: 480))
         controller.window.contentView?.layoutSubtreeIfNeeded()
         if typing { controller.canvas.typing(nil); controller.canvas.typing(controller.editor.typing) }
         objc_setAssociatedObject(controller.window, &fixtureKey, controller, .OBJC_ASSOCIATION_RETAIN)

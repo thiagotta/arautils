@@ -44,20 +44,29 @@ public enum EditorSize: Int, CaseIterable, Sendable {
     public var lineWidth: CGFloat { [2, 4, 8][rawValue] }
     /// Text, in points.
     public var fontSize: CGFloat { [16, 24, 36][rawValue] }
+    /// The highlighter's band, in points.
+    public var highlighterWidth: CGFloat { [12, 20, 32][rawValue] }
+    /// A step's disc, in points.
+    public var stepDiameter: CGFloat { [22, 30, 42][rawValue] }
 }
 
 public enum EditorTool: String, CaseIterable, Sendable {
-    case select, crop, pen, arrow, box, text, cover
+    case select, crop, pen, highlighter, arrow, box, oval, text, step, spotlight, cover, pixelate
 
     public var title: String {
         switch self {
         case .select: "Select"
         case .pen: "Pen"
+        case .highlighter: "Highlighter"
         case .crop: "Crop"
         case .arrow: "Arrow"
         case .box: "Box"
+        case .oval: "Oval"
         case .text: "Text"
+        case .step: "Step"
+        case .spotlight: "Spotlight"
         case .cover: "Cover"
+        case .pixelate: "Pixelate"
         }
     }
 
@@ -67,10 +76,15 @@ public enum EditorTool: String, CaseIterable, Sendable {
         case .select: "v"
         case .crop: "c"
         case .pen: "p"
+        case .highlighter: "h"
         case .arrow: "a"
         case .box: "r"
+        case .oval: "o"
         case .text: "t"
+        case .step: "n"
+        case .spotlight: "s"
         case .cover: "b"
+        case .pixelate: "x"
         }
     }
 
@@ -85,10 +99,33 @@ public enum MarkKind: Equatable, Sendable {
     case text(String, at: CGPoint, color: EditorColor, size: EditorSize)
     /// Filled with the colour around it.
     case cover(CGRect, fill: EditorRGBA)
+    /// A wide translucent band where the pointer went.
+    case highlighter([CGPoint], color: EditorColor, size: EditorSize)
+    /// The ellipse inside the rectangle.
+    case oval(CGRect, color: EditorColor, size: EditorSize)
+    /// A numbered disc centred on the point.
+    case step(Int, at: CGPoint, color: EditorColor, size: EditorSize)
+    /// Stays bright; the rest of the capture is dimmed.
+    case spotlight(CGRect)
+    /// Blocks of the average colour under them.
+    case pixelate(CGRect)
+
+    /// Kept on the capture: these hide or dim what is there, and there is nothing outside it.
+    public var staysOnCapture: Bool {
+        switch self {
+        case .cover, .spotlight, .pixelate: true
+        default: false
+        }
+    }
 
     func moved(by delta: CGVector) -> MarkKind {
         switch self {
         case .pen(let points, let color, let size): .pen(points.map { $0 + delta }, color: color, size: size)
+        case .highlighter(let points, let color, let size): .highlighter(points.map { $0 + delta }, color: color, size: size)
+        case .oval(let rect, let color, let size): .oval(rect.offsetBy(dx: delta.dx, dy: delta.dy), color: color, size: size)
+        case .step(let number, let at, let color, let size): .step(number, at: at + delta, color: color, size: size)
+        case .spotlight(let rect): .spotlight(rect.offsetBy(dx: delta.dx, dy: delta.dy))
+        case .pixelate(let rect): .pixelate(rect.offsetBy(dx: delta.dx, dy: delta.dy))
         case .arrow(let from, let to, let color, let size):
             .arrow(from: from + delta, to: to + delta, color: color, size: size)
         case .box(let rect, let color, let size): .box(rect.offsetBy(dx: delta.dx, dy: delta.dy), color: color, size: size)
@@ -103,7 +140,10 @@ public enum MarkKind: Equatable, Sendable {
         case .arrow(let from, let to, let old, let oldSize): .arrow(from: from, to: to, color: color ?? old, size: size ?? oldSize)
         case .box(let rect, let old, let oldSize): .box(rect, color: color ?? old, size: size ?? oldSize)
         case .text(let text, let at, let old, let oldSize): .text(text, at: at, color: color ?? old, size: size ?? oldSize)
-        case .cover: self
+        case .highlighter(let points, let old, let oldSize): .highlighter(points, color: color ?? old, size: size ?? oldSize)
+        case .oval(let rect, let old, let oldSize): .oval(rect, color: color ?? old, size: size ?? oldSize)
+        case .step(let number, let at, let old, let oldSize): .step(number, at: at, color: color ?? old, size: size ?? oldSize)
+        case .cover, .spotlight, .pixelate: self
         }
     }
 }
@@ -244,10 +284,13 @@ public struct Editor {
         case .text:
             typing = TextRequest(at: point, text: "", color: color, size: size, editing: nil)
             start = nil
-        case .pen:
+        case .pen, .highlighter:
             selection = nil
             path = [point]
-        case .crop, .arrow, .box, .cover:
+        case .step:
+            selection = nil
+            draft = .mark(.step(nextStep, at: point, color: color, size: size))
+        case .crop, .arrow, .box, .oval, .cover, .spotlight, .pixelate:
             selection = nil
         }
     }
@@ -266,9 +309,18 @@ public struct Editor {
             return
         }
         switch tool {
-        case .pen:
+        case .pen, .highlighter:
             if let last = path.last, hypot(point.x - last.x, point.y - last.y) >= 0.5 { path.append(point) }
-            draft = .mark(.pen(constrained ? [start, point] : path, color: color, size: size))
+            let points = constrained ? [start, point] : path
+            draft = .mark(tool == .pen ? .pen(points, color: color, size: size) : .highlighter(points, color: color, size: size))
+        case .step:
+            draft = .mark(.step(nextStep, at: point, color: color, size: size))
+        case .oval:
+            draft = .mark(.oval(Self.rect(start, point, square: constrained), color: color, size: size))
+        case .spotlight:
+            draft = .mark(.spotlight(Self.rect(start, point, square: constrained)))
+        case .pixelate:
+            draft = .mark(.pixelate(Self.rect(start, point, square: constrained)))
         case .arrow:
             let end = constrained ? Self.snapped(point, from: start) : point
             draft = .mark(.arrow(from: start, to: end, color: color, size: size))
@@ -385,8 +437,18 @@ public struct Editor {
     // MARK: Looking
 
     /// The topmost mark under the point.
+    /// Marks drawn over covers, spotlights and pixelated areas come first, so that they can be picked.
     public func hit(_ point: CGPoint) -> Int? {
-        document.marks.last { bounds(of: $0.kind).insetBy(dx: -4, dy: -4).contains(point) && touches($0.kind, point) }?.id
+        func under(_ mark: Mark) -> Bool { bounds(of: mark.kind).insetBy(dx: -4, dy: -4).contains(point) && touches(mark.kind, point) }
+        return (document.marks.last { !$0.kind.staysOnCapture && under($0) } ?? document.marks.last { $0.kind.staysOnCapture && under($0) })?.id
+    }
+
+    /// The number the next step takes: one more than the highest there.
+    public var nextStep: Int {
+        document.marks.reduce(0) { highest, mark in
+            if case .step(let number, _, _, _) = mark.kind { return max(highest, number) }
+            return highest
+        } + 1
     }
 
     /// Where a mark lies, for selecting and outlining it.
@@ -399,9 +461,16 @@ public struct Editor {
         case .arrow(let from, let to, _, let size):
             let pad = Self.headLength(size) / 2
             return CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(to.x - from.x), height: abs(to.y - from.y)).insetBy(dx: -pad, dy: -pad)
-        case .box(let rect, _, let size): return rect.insetBy(dx: -size.lineWidth / 2, dy: -size.lineWidth / 2)
+        case .box(let rect, _, let size), .oval(let rect, _, let size): return rect.insetBy(dx: -size.lineWidth / 2, dy: -size.lineWidth / 2)
         case .text(let text, let at, _, let size): return CGRect(origin: at, size: measure(text, size.fontSize))
-        case .cover(let rect, _): return rect
+        case .cover(let rect, _), .spotlight(let rect), .pixelate(let rect): return rect
+        case .highlighter(let points, _, let size):
+            let xs = points.map(\.x), ys = points.map(\.y)
+            guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max() else { return .null }
+            return CGRect(x: left, y: top, width: right - left, height: bottom - top).insetBy(dx: -size.highlighterWidth / 2, dy: -size.highlighterWidth / 2)
+        case .step(_, let at, _, let size):
+            let radius = size.stepDiameter / 2
+            return CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2)
         }
     }
 
@@ -412,36 +481,61 @@ public struct Editor {
     private func touches(_ kind: MarkKind, _ point: CGPoint) -> Bool {
         switch kind {
         case .pen(let points, _, let size):
-            let near = size.lineWidth / 2 + 4
-            if points.count == 1 { return hypot(point.x - points[0].x, point.y - points[0].y) <= near }
-            return zip(points, points.dropFirst()).contains { Self.distance(point, $0, $1) <= near }
+            return Self.near(point, points, size.lineWidth / 2 + 4)
+        case .highlighter(let points, _, let size):
+            return Self.near(point, points, size.highlighterWidth / 2 + 2)
+        case .oval(let rect, _, let size):
+            // Near the outline: inside the ellipse grown by the reach, outside the one shrunk by it.
+            let reach = size.lineWidth / 2 + 4
+            func inside(_ grow: CGFloat) -> Bool {
+                let a = rect.width / 2 + grow, b = rect.height / 2 + grow
+                guard a > 0, b > 0 else { return false }
+                let x = (point.x - rect.midX) / a, y = (point.y - rect.midY) / b
+                return x * x + y * y <= 1
+            }
+            return inside(reach) && !inside(-reach)
+        case .step(_, let at, _, let size):
+            return hypot(point.x - at.x, point.y - at.y) <= size.stepDiameter / 2 + 2
         case .arrow(let from, let to, _, let size):
             return Self.distance(point, from, to) <= max(size.lineWidth, Self.headLength(size) / 2) + 4
         case .box(let rect, _, let size):
             let outer = rect.insetBy(dx: -size.lineWidth / 2 - 4, dy: -size.lineWidth / 2 - 4)
             let inner = rect.insetBy(dx: size.lineWidth / 2 + 4, dy: size.lineWidth / 2 + 4)
             return outer.contains(point) && (inner.isNull || inner.isEmpty || !inner.contains(point))
-        case .text, .cover:
+        case .text, .cover, .spotlight, .pixelate:
             return true
         }
     }
 
     private func finished(_ kind: MarkKind) -> MarkKind? {
         switch kind {
-        case .pen(let points, _, _):
+        case .pen(let points, _, _), .highlighter(let points, _, _):
             let length = zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
             return length >= Self.minimumDrag ? kind : nil
+        case .oval(let rect, _, _):
+            return rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? kind : nil
+        case .spotlight(let rect):
+            return onCapture(rect).map { .spotlight($0) }
+        case .pixelate(let rect):
+            return onCapture(rect).map { .pixelate($0) }
+        case .step:
+            return kind
         case .arrow(let from, let to, _, _):
             return hypot(to.x - from.x, to.y - from.y) >= Self.minimumDrag ? kind : nil
         case .box(let rect, _, _):
             return rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? kind : nil
         case .cover(let rect, _):
-            // Only the capture has anything to hide.
-            let rect = rect.intersection(CGRect(origin: .zero, size: document.size)).intersection(document.crop)
-            return !rect.isNull && rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? .cover(rect, fill: fill(rect)) : nil
+            return onCapture(rect).map { .cover($0, fill: fill($0)) }
         case .text:
             return kind
         }
+    }
+
+    /// The part of the rectangle on the capture and in the frame, if large enough: only the capture has
+    /// anything to hide or dim.
+    private func onCapture(_ rect: CGRect) -> CGRect? {
+        let rect = rect.intersection(CGRect(origin: .zero, size: document.size)).intersection(document.crop)
+        return !rect.isNull && rect.width >= Self.minimumDrag && rect.height >= Self.minimumDrag ? rect : nil
     }
 
     private mutating func add(_ kind: MarkKind) {
@@ -456,9 +550,9 @@ public struct Editor {
     }
 
     /// The frame taken out to hold a mark that reaches past it, no further than the limit.
-    /// Covers never grow it.
+    /// Covers, spotlights and pixelated areas never grow it.
     func grown(_ crop: CGRect, by kind: MarkKind) -> CGRect {
-        if case .cover = kind { return crop }
+        if kind.staysOnCapture { return crop }
         var reach = bounds(of: kind).integral
         if let limit { reach = reach.intersection(limit.union(crop)) }
         guard !reach.isNull, !crop.contains(reach) else { return crop }
@@ -496,6 +590,13 @@ public struct Editor {
         let step = CGFloat.pi / 4
         let angle = (atan2(dy, dx) / step).rounded() * step
         return CGPoint(x: start.x + (cos(angle) * length).rounded(), y: start.y + (sin(angle) * length).rounded())
+    }
+
+    /// Whether the point is within `reach` of the path.
+    static func near(_ point: CGPoint, _ points: [CGPoint], _ reach: CGFloat) -> Bool {
+        guard let first = points.first else { return false }
+        if points.count == 1 { return hypot(point.x - first.x, point.y - first.y) <= reach }
+        return zip(points, points.dropFirst()).contains { distance(point, $0, $1) <= reach }
     }
 
     static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {

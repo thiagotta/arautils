@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         layout.shortcuts.stop()
+        layout.setDropZones(allowed: false, on: false)
         capture.stop()
         switcher.stop()
     }
@@ -127,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // They arrange the windows the switcher's catalog knows, so they need it running.
         if switcher.isRunning { layout.shortcuts.start(settings.layout.modifiers) } else { layout.shortcuts.stop() }
+        layout.setDropZones(allowed: switcher.isRunning, on: settings.layout.dropZones)
         showStatus()
     }
 
@@ -211,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.switcher.layoutModifiers = $0.modifiers
                 self.layout.shortcuts.set($0.modifiers)
+                self.layout.setDropZones(allowed: self.switcher.isRunning, on: $0.dropZones)
                 self.showStatus()
             }
             .store(in: &subscriptions)

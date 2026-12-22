@@ -85,16 +85,24 @@ The picture never takes the keyboard, and the app you were in stays active; clic
 |---|---|---|
 | Select | V | click a mark to select it, drag to move it, double-click a text to change it |
 | Crop | C | drag round what to keep; the size shows while you drag |
+| Pen | P | draw by hand: circle or underline something (chosen when the editor opens) |
+| Highlighter | H | drag along text: a wide translucent band that keeps the text readable |
 | Arrow | A | drag from the tail to the point |
 | Box | R | drag a rectangle |
+| Oval | O | drag the rectangle the oval fills |
 | Text | T | click where the text goes, type, press Return |
+| Step | N | click: a numbered disc, 1, 2, 3…, one more than the highest already there |
+| Spotlight | S | drag round what matters: the rest of the capture is dimmed, the marks are not |
 | Cover | B | drag over what nobody should see |
+| Pixelate | X | drag over what need not be read: blocks of 12 points |
 
-Marks can go past the edge of the capture, up to the window's margin: the picture grows to hold them, and the new room is clear in the result (a checkerboard in the editor). Make the window bigger for more room; ⌘Z takes a mark and its room back together. Covers stay on the capture.
+Pen and Highlighter, Box and Oval, and Cover and Pixelate share a button in the toolbar, which shows the one you chose last; hold it, or click its small triangle, for the other.
 
-Hold Shift to keep arrows to 45° steps and boxes square. Pick one of six colours and three sizes in the toolbar; they also change the selected mark. Delete removes the selected mark, ⌘Z and ⇧⌘Z undo and redo every step, also from the Edit menu. Escape drops what you are drawing or typing, then the selection, then closes the window.
+Marks can go past the edge of the capture, up to the window's margin: the picture grows to hold them, and the new room is clear in the result (a checkerboard in the editor). Make the window bigger for more room; ⌘Z takes a mark and its room back together. Covers, spotlights and pixelated areas stay on the capture.
 
-A **cover** is filled with the colour most common around it, so text on a page disappears into the page. It is not a blur: the pixels under it are gone from the result, which blur and pixelation do not guarantee.
+Hold Shift to keep arrows to 45° steps, pen and highlighter lines straight, and boxes and ovals square. Pick one of six colours and three sizes in the toolbar; they also change the selected mark. Delete removes the selected mark, ⌘Z and ⇧⌘Z undo and redo every step, also from the Edit menu. Escape drops what you are drawing or typing, then the selection, then closes the window.
+
+A **cover** is filled with the colour most common around it, so text on a page disappears into the page. It is not a blur: the pixels under it are gone from the result. **Pixelate** keeps only the average of each block, but large text can still be guessed from them; use Cover for what must stay secret.
 
 | To | Do |
 |---|---|

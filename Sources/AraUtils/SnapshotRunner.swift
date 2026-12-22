@@ -186,13 +186,22 @@ enum SnapshotRunner {
                 let url = directory.appendingPathComponent("notice-\(name)-\(suffix).png")
                 count(write(canvas, appearance: appearance, to: url), url)
             }
+            // A drop zone's preview: the left half of a small screen, over the backdrop.
+            do {
+                let canvas = BackdropView(frame: NSRect(x: 0, y: 0, width: 480, height: 300))
+                let zone = DropZonePreview.view(size: CGSize(width: 232, height: 276))
+                zone.setFrameOrigin(NSPoint(x: 12, y: 12))
+                canvas.addSubview(zone)
+                let url = directory.appendingPathComponent("drop-zone-\(suffix).png")
+                count(write(canvas, appearance: appearance, to: url), url)
+            }
             // The editor window with its toolbar, drawn off screen.
             for (name, crop, selected, typing, cropping) in [
                 ("editor", false, true, false, false), ("editor-cropped", true, false, false, false),
                 ("editor-cropping", false, false, false, true), ("editor-typing", false, false, true, false),
-                ("editor-grown", false, false, false, false),
+                ("editor-grown", false, false, false, false), ("editor-annotations", false, false, false, false),
             ] {
-                guard let window = CaptureFixtures.editor(crop: crop, selected: selected, typing: typing, cropping: cropping, grown: name == "editor-grown"),
+                guard let window = CaptureFixtures.editor(crop: crop, selected: selected, typing: typing, cropping: cropping, grown: name == "editor-grown", annotations: name == "editor-annotations"),
                       let frame = window.contentView?.superview else { continue }
                 window.appearance = appearance
                 frame.layoutSubtreeIfNeeded()

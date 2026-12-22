@@ -9,12 +9,15 @@ public struct LayoutSettings: Equatable, Sendable {
 
     /// Held with an arrow key; nil when the layout keys are off.
     public var modifiers: Modifiers? = LayoutSettings.defaultModifiers
+    /// Whether dragging a window with ⇧ shows where it can go.
+    public var dropZones = true
 
     public init() {}
 
     private enum Key {
         static let modifiers = "layout.modifiers"
         static let isOn = "layout.on"
+        static let dropZones = "layout.dropZones"
     }
 
     public init(reading value: (String) -> Any?) {
@@ -24,10 +27,11 @@ public struct LayoutSettings: Equatable, Sendable {
             let stored = Modifiers(rawValue: byte)
             if Self.basicProblem(with: stored) == nil { modifiers = stored }
         }
+        if let dropZones = value(Key.dropZones) as? Bool { self.dropZones = dropZones }
     }
 
     public var stored: [String: Any] {
-        var values: [String: Any] = [Key.isOn: modifiers != nil]
+        var values: [String: Any] = [Key.isOn: modifiers != nil, Key.dropZones: dropZones]
         if let modifiers { values[Key.modifiers] = Int(modifiers.rawValue) }
         return values
     }

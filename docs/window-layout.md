@@ -1,6 +1,6 @@
 # Window layout
 
-How to arrange windows with the keyboard. What is done and what comes next is in the [roadmap](roadmap.md).
+How to arrange windows with the keyboard, or by dragging them. What is done and what comes next is in the [roadmap](roadmap.md).
 
 Hold the layout keys, ⌃⌥ unless you chose others, and press an arrow. It works like Win + arrow keys in Windows: the arrow decides, and pressing again goes further.
 
@@ -20,6 +20,21 @@ Hold the layout keys, ⌃⌥ unless you chose others, and press an arrow. It wor
 - **Where a window is** is read again at every press. A window you moved by hand counts as free. A terminal that stops a few points short of its half still counts as on its half.
 - **Quick presses** add up: each goes on from where the last one was taking the window.
 - **Holding a key** takes one step, not several.
+
+## Dragging
+
+Hold **⇧ while dragging a window** by its title bar. Where the pointer is on its screen decides where the window goes, and a blue frame shows it:
+
+| Pointer in | Window goes to |
+|---|---|
+| a corner (the outer fifth across and down) | that quarter |
+| the left or right fifth | that half |
+| the top fifth | the whole screen |
+| anywhere else | nowhere: no frame, the window stays where you drop it |
+
+Let go of the button to arrange it; let go of ⇧ first to drop it as usual. It works on every screen, also at an edge two screens share, where macOS's own tiling cannot. The frames are those of the keys, and the keys' way back to before (the opposite arrow from a half) returns the window to where it was before you dragged it.
+
+⇧ is used because macOS keeps ⌥-dragging for its own tiling and ⌃ makes a click a right-click. A ⇧-drag that does not move a window, such as selecting text, shows nothing. Turn the drop zones off in Window Layout › Keyboard › Dragging. They need what the keys need: the Accessibility permission and window switching on.
 
 ## In the switcher
 

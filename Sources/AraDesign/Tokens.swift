@@ -63,6 +63,9 @@ public enum Tokens {
         public static var editorClearB: NSColor { NSColor(white: 0.88, alpha: 1) }
         /// Between the pixels in the magnifier.
         public static var captureGrid: NSColor { NSColor(white: 0, alpha: 0.15) }
+        /// Where a window dragged with ⇧ will go.
+        public static var dropZoneFill: NSColor { NSColor.controlAccentColor.withAlphaComponent(0.2) }
+        public static var dropZoneEdge: NSColor { .controlAccentColor }
         /// Edge of a window thumbnail, so a white window does not dissolve into a light panel.
         public static var thumbnailOutline: NSColor { .separatorColor }
     }
@@ -76,6 +79,16 @@ public enum Tokens {
         public static var magnifierSize: CGFloat { CGFloat(magnifierPixels) * magnifierZoom }
         /// The squares at the corners and sides of a selection that is adjusted.
         public static let handleSize: CGFloat = 8
+    }
+
+    /// How the editor's marks look, the same on screen and in the result.
+    public enum Marks {
+        /// Black over the capture outside spotlights.
+        public static let spotlightDim: CGFloat = 0.5
+        /// The highlighter's band, multiplied into the picture.
+        public static let highlighterAlpha: CGFloat = 0.45
+        /// A pixelated block's side, in points.
+        public static let pixelBlock: CGFloat = 12
     }
 
     public enum Motion {

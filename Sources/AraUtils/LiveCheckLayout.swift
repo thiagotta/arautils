@@ -144,6 +144,88 @@ extension LiveCheck {
                "An own window goes against the right edge, same size", seconds)
         own.close()
 
+        await checkDropZones(feature, home: home)
         source.stop()
+    }
+
+    /// Drags a window of its own by its title bar with ⇧ held, as a person would: only ever over
+    /// that window, which moves with the pointer.
+    private static func checkDropZones(_ feature: LayoutFeature, home: LayoutScreen) async {
+        feature.setDropZones(allowed: true, on: true)
+        defer { feature.setDropZones(allowed: false, on: false) }
+        guard feature.isFollowingDrags else { return report(false, "The drag tap starts") }
+        let start = CGRect(x: home.usable.midX - 250, y: home.usable.midY - 150, width: 500, height: 300)
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.title = "Drop zone check"
+        window.isReleasedWhenClosed = false
+        // Above everything, so that every press lands on it.
+        window.level = .floating
+        window.setFrame(LayoutScreens.appKitFrame(start), display: true)
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let pointer = CGEvent(source: nil)?.location ?? .zero
+        defer { CGWarpMouseCursorPosition(pointer) }
+        let events = CGEventSource(stateID: .privateState)
+        func post(_ type: CGEventType, at point: CGPoint, shift: Bool) {
+            let event = CGEvent(mouseEventSource: events, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.flags = shift ? .maskShift : []
+            event?.post(tap: .cghidEventTap)
+        }
+        func frame() -> CGRect { LayoutScreens.layoutFrame(window.frame) }
+        func wait(_ condition: () -> Bool) async -> Bool {
+            let begun = ProcessInfo.processInfo.systemUptime
+            while ProcessInfo.processInfo.systemUptime - begun < 2 {
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            return false
+        }
+        /// From the title bar's middle to `to`; returns whether a preview showed just before letting go.
+        func drag(to target: CGPoint, shift: Bool) async -> Bool {
+            let grip = CGPoint(x: frame().midX, y: frame().minY + 12)
+            post(.mouseMoved, at: grip, shift: false)
+            try? await Task.sleep(for: .milliseconds(60))
+            post(.leftMouseDown, at: grip, shift: false)
+            try? await Task.sleep(for: .milliseconds(60))
+            for step in 1...30 {
+                let t = CGFloat(step) / 30
+                post(.leftMouseDragged, at: CGPoint(x: grip.x + (target.x - grip.x) * t, y: grip.y + (target.y - grip.y) * t), shift: shift)
+                try? await Task.sleep(for: .milliseconds(12))
+            }
+            try? await Task.sleep(for: .milliseconds(80))
+            let showed = feature.previewFrame != nil
+            post(.leftMouseUp, at: target, shift: shift)
+            return showed
+        }
+        func zone(_ placement: Placement) -> CGRect { placement.frame(in: home.usable) ?? .zero }
+        _ = feature.takeDragTimes()
+
+        let left = CGPoint(x: home.frame.minX + home.frame.width * 0.08, y: home.frame.midY)
+        let showed = await drag(to: left, shift: true)
+        let wanted = zone(.half(.left))
+        let reached = await wait { LayoutGeometry.matches(frame(), wanted) }
+        report(showed && feature.previewFrame == nil, "⇧ while dragging shows the left half's preview, gone after letting go")
+        report(reached, "Letting go there puts the window on the left half")
+        if !reached { print("  – at \(frame()), wanted \(wanted)") }
+        let times = feature.takeDragTimes().sorted()
+        let median = times.isEmpty ? 1 : times[times.count / 2]
+        print("  – \(times.count) drag events, median \(String(format: "%.2f", median * 1000)) ms, slowest \(String(format: "%.2f", (times.last ?? 0) * 1000)) ms")
+        report((times.last ?? 1) <= 0.016, "Each drag event takes AraUtils less than a frame", times.last)
+
+        let accepted = await withCheckedContinuation { done in
+            let snapshot = WindowSnapshot(id: WindowID(UInt32(window.windowNumber)), pid: ProcessInfo.processInfo.processIdentifier, appName: "AraUtils", title: window.title)
+            feature.arrange(.right, otherScreen: false, window: snapshot) { done.resume(returning: $0) }
+        }
+        report(accepted && LayoutGeometry.matches(frame(), start), "⌃⌥→ from the left half brings back the frame from before the drag")
+
+        let corner = CGPoint(x: home.frame.maxX - home.frame.width * 0.05, y: home.frame.minY + home.frame.height * 0.08)
+        _ = await drag(to: corner, shift: true)
+        report(await wait { LayoutGeometry.matches(frame(), zone(.quarter(.top, .right))) }, "The top-right corner gives the top-right quarter")
+
+        let before = frame()
+        let right = CGPoint(x: home.frame.maxX - home.frame.width * 0.08, y: home.frame.midY)
+        let showedWithout = await drag(to: right, shift: false)
+        try? await Task.sleep(for: .milliseconds(200))
+        report(!showedWithout && frame().size == before.size && !LayoutGeometry.matches(frame(), zone(.half(.right))), "Without ⇧ no preview, and the window stays where it is dropped")
     }
 }

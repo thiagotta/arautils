@@ -45,6 +45,7 @@ Hold ⌃⌥ and press an arrow: the window in front takes half the screen, a qua
 - **Across screens.** Over shared edges too, where dragging slides onto the next screen. Add ⇧ to send a window straight to the screen in that direction.
 - **Back to before** with the opposite arrow.
 - **From the switcher**, for the selected window.
+- **Or drag it.** Hold ⇧ while dragging a window: a corner, a side or the top of any screen shows where it will land.
 
 [All keys and options →](docs/window-layout.md)
 
@@ -62,7 +63,7 @@ Press ⇧⌘2, drag over what you want to show, paste it. The screen stands stil
 - **An area, a window or the whole screen.** Space switches to windows, ⇧⌘1 takes the screen.
 - **To the pixel.** A magnifier while you aim, arrow keys to nudge, and the last area again with one shortcut.
 - **Sharp at its size.** Pasted at the size you saw it.
-- **Mark it up.** Click the picture for arrows, boxes, text, crop, and covers that really hide.
+- **Mark it up.** Click the picture to circle, highlight, number steps, spotlight, crop, and cover what nobody should see.
 - **Text too.** ⌃⇧⌘2 copies the text in an area, or what a QR code says, read on your Mac.
 - **Copied, saved or both**, without the app you were in losing its place. Then drag it from the corner into any app, pin it above your windows, or save, show or delete it there.
 
@@ -77,7 +78,7 @@ Press ⇧⌘2, drag over what you want to show, paste it. The screen stands stil
 
 ## Coming next
 
-An editor and pinning for screenshots, in the spirit of Shottr. See the [roadmap](docs/screen-capture-roadmap.md).
+Measuring on the frozen screen, scrolling captures and capture history. See the [roadmap](docs/roadmap.md) and the [screenshot roadmap](docs/screen-capture-roadmap.md).
 
 ## Get it
 

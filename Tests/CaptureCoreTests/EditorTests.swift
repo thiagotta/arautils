@@ -114,7 +114,7 @@ private extension Editor {
         e.choose(.cover)
         e.drag(CGPoint(x: 100, y: 100), CGPoint(x: 150, y: 150))
         e.choose(.select)
-        e.drag(CGPoint(x: 105, y: 105), CGPoint(x: 125, y: 115))
+        e.drag(CGPoint(x: 130, y: 130), CGPoint(x: 150, y: 140))
         #expect(e.document.marks.map(\.kind).last == .cover(CGRect(x: 120, y: 110, width: 50, height: 50), fill: EditorRGBA(1, 1, 1)))
         e.undo()
         #expect(e.document.marks.map(\.kind).last == .cover(CGRect(x: 100, y: 100, width: 50, height: 50), fill: EditorRGBA(1, 1, 1)))
@@ -224,5 +224,102 @@ private extension Editor {
         e.pointerDown(at: CGPoint(x: -100, y: 50))
         e.pointerUp(at: CGPoint(x: 60, y: 110))
         #expect(e.document.crop == CGRect(x: -32, y: 50, width: 92, height: 60), "a crop keeps to the grown frame")
+    }
+
+    @Test func theHighlighterFollowsThePointerAndShiftMakesItStraight() {
+        var e = editor()
+        e.choose(.highlighter)
+        e.pointerDown(at: CGPoint(x: 10, y: 10))
+        e.pointerDragged(to: CGPoint(x: 30, y: 12))
+        e.pointerUp(at: CGPoint(x: 60, y: 10))
+        guard case .highlighter(let points, .red, .medium)? = e.document.marks.last?.kind else { Issue.record("no highlighter"); return }
+        #expect(points.count == 3)
+        e.drag(CGPoint(x: 10, y: 100), CGPoint(x: 90, y: 104), constrained: true)
+        #expect(e.document.marks.last?.kind == .highlighter([CGPoint(x: 10, y: 100), CGPoint(x: 90, y: 104)], color: .red, size: .medium))
+        // A click adds nothing.
+        e.drag(CGPoint(x: 200, y: 200), CGPoint(x: 201, y: 200))
+        #expect(e.document.marks.count == 2)
+        // Its wide band is what selects it.
+        e.choose(.select)
+        e.pointerDown(at: CGPoint(x: 50, y: 108))
+        #expect(e.selection == e.document.marks.last?.id)
+    }
+
+    @Test func ovalsFillTheDragAndShiftMakesCircles() {
+        var e = editor()
+        e.choose(.oval)
+        e.drag(CGPoint(x: 10, y: 10), CGPoint(x: 110, y: 60))
+        #expect(e.document.marks.last?.kind == .oval(CGRect(x: 10, y: 10, width: 100, height: 50), color: .red, size: .medium))
+        e.drag(CGPoint(x: 200, y: 100), CGPoint(x: 260, y: 130), constrained: true)
+        #expect(e.document.marks.last?.kind == .oval(CGRect(x: 200, y: 100, width: 60, height: 60), color: .red, size: .medium))
+        // Picked on its outline, not in its middle.
+        e.choose(.select)
+        e.pointerDown(at: CGPoint(x: 60, y: 35))
+        #expect(e.selection == nil)
+        e.pointerDown(at: CGPoint(x: 60, y: 10))
+        #expect(e.selection == e.document.marks.first?.id)
+    }
+
+    @Test func stepsNumberThemselvesAndKeepTheirNumbers() {
+        var e = editor()
+        e.choose(.step)
+        for x in [20, 60, 100] {
+            e.pointerDown(at: CGPoint(x: x, y: 20))
+            e.pointerUp(at: CGPoint(x: x, y: 20))
+        }
+        #expect(e.document.marks.map(\.kind) == [20, 60, 100].enumerated().map { .step($0 + 1, at: CGPoint(x: $1, y: 20), color: .red, size: .medium) })
+        // Deleting 2 leaves 1 and 3; the next is 4.
+        e.choose(.select)
+        e.pointerDown(at: CGPoint(x: 60, y: 20))
+        e.pointerUp(at: CGPoint(x: 60, y: 20))
+        e.deleteSelection()
+        e.choose(.step)
+        e.pointerDown(at: CGPoint(x: 140, y: 20))
+        // Held: the disc shows where it goes.
+        e.pointerDragged(to: CGPoint(x: 150, y: 30))
+        #expect(e.draft == .mark(.step(4, at: CGPoint(x: 150, y: 30), color: .red, size: .medium)))
+        e.pointerUp(at: CGPoint(x: 150, y: 30))
+        #expect(e.document.marks.compactMap { if case .step(let n, _, _, _) = $0.kind { n } else { nil } } == [1, 3, 4])
+        // Restyled, it keeps its number.
+        e.choose(.yellow)
+        #expect(e.document.marks.last?.kind == .step(4, at: CGPoint(x: 150, y: 30), color: .yellow, size: .medium))
+    }
+
+    @Test func spotlightsAndPixelatedAreasStayOnTheCapture() {
+        var e = editor(400, 300)
+        e.limit = CGRect(x: -40, y: -40, width: 480, height: 380)
+        e.choose(.spotlight)
+        e.drag(CGPoint(x: 300, y: 200), CGPoint(x: 430, y: 330))
+        #expect(e.document.marks.last?.kind == .spotlight(CGRect(x: 300, y: 200, width: 100, height: 100)))
+        e.choose(.pixelate)
+        e.drag(CGPoint(x: -30, y: -30), CGPoint(x: 50, y: 40))
+        #expect(e.document.marks.last?.kind == .pixelate(CGRect(x: 0, y: 0, width: 50, height: 40)))
+        #expect(e.document.crop == CGRect(x: 0, y: 0, width: 400, height: 300))
+        // Wholly outside: nothing.
+        e.drag(CGPoint(x: -30, y: 100), CGPoint(x: -5, y: 150))
+        #expect(e.document.marks.count == 2)
+    }
+
+    @Test func marksOverLargeAreasArePickedFirst() {
+        var e = editor()
+        e.choose(.arrow)
+        e.drag(CGPoint(x: 50, y: 50), CGPoint(x: 150, y: 50))
+        let arrow = e.document.marks.last?.id
+        e.choose(.spotlight)
+        e.drag(CGPoint(x: 20, y: 20), CGPoint(x: 200, y: 100))
+        let spotlight = e.document.marks.last?.id
+        e.choose(.select)
+        e.pointerDown(at: CGPoint(x: 100, y: 50))
+        e.pointerUp(at: CGPoint(x: 100, y: 50))
+        #expect(e.selection == arrow)
+        e.pointerDown(at: CGPoint(x: 100, y: 90))
+        e.pointerUp(at: CGPoint(x: 100, y: 90))
+        #expect(e.selection == spotlight)
+    }
+
+    @Test func everyToolHasItsOwnKey() {
+        let keys = EditorTool.allCases.map(\.key)
+        #expect(Set(keys).count == keys.count)
+        #expect(EditorTool.highlighter.key == "h" && EditorTool.oval.key == "o" && EditorTool.step.key == "n" && EditorTool.spotlight.key == "s" && EditorTool.pixelate.key == "x")
     }
 }

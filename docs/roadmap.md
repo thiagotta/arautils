@@ -27,7 +27,7 @@ Arranging windows with the keyboard, modelled on Windows' Win + arrow keys. See 
 | # | Change | Scope | Status |
 |---|---|---|---|
 | 12 | `window-layout` | ⌃⌥ + arrows for halves, quarters and fill, on to the next screen across shared edges, ⇧ to another screen, back to before; in the switcher for the selected window; Window Layout › Keyboard page | Done; seen on real windows, keys by hand and two screens not yet |
-| 13 | `window-layout-drag` | Hold a modifier while dragging a window: drop zones on every edge, shared ones included | Planned |
+| 13 | `window-layout-drag` | Hold ⇧ while dragging a window: a preview of a half, quarter or the whole screen by where the pointer is, on every screen | Done; seen in a live check on one screen, by hand not yet |
 | 13a | `window-layout-assist` | After a snap, offer other windows for the other half, through the switcher; only if wanted | Open |
 
 Moving windows to another desktop was considered and dropped: macOS has no public way, and the workarounds take the user along.
@@ -44,6 +44,7 @@ In the spirit of Shottr: instant capture, precise selection, quick annotation, n
 | 12a | `capture-text` | Copy the text in an area, or what a QR code says, read on the Mac | Done; seen in use except VoiceOver |
 | 12b | `capture-pin` | Keep a capture above other windows, where it was taken; move, resize, copy, close | Done |
 | 12c | `capture-editor` | Pen, crop, arrow, box, text and solid cover on a capture; undo; copy, save, pin | Done |
+| 12d | `capture-annotations` | Highlighter, oval, numbered steps, spotlight, pixelate | Done; seen in a live check, toolbar menus by hand not yet |
 
 ## Cross-cutting
 

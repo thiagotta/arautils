@@ -17,7 +17,7 @@ Each step is one OpenSpec change with the usual `ux-design` gates and `qa-review
 | S5 | `capture-editor` | Pen, crop, arrow, box, text, solid cover; undo, copy, save | XL | Done |
 | S6 | `capture-pin` | Keep a capture floating above other windows | S | Done |
 | **Advanced** | | | | |
-| S7 | `capture-annotations` | Highlighter, step counter, spotlight, ovals, pixelate | L | |
+| S7 | `capture-annotations` | Highlighter, step counter, spotlight, ovals, pixelate | L | Done |
 | S8 | `capture-measure` | Distances between edges, the colour under the pointer, contrast | M | |
 | S9 | `capture-scrolling` | One long picture of a page; you scroll at first, automatic later | XL | |
 | S10 | `capture-shortcuts` | Use ⌘⇧3 and ⌘⇧4 with safe restore, capture after a delay, `arautils://` addresses for Raycast and Shortcuts | M | |
